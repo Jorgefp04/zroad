@@ -44,7 +44,7 @@ const TOUGH_FIRST_WAVE = 6;
 const MIXED_HORDE_FIRST_WAVE = 8;
 const BOSS_WAVE = 5;
 const BOSS_MAX_SIMULTANEOUS = 3;
-const BOSS_SHOT_INTERVAL_MS = 2800;
+const BOSS_SHOT_INTERVAL_MS = 1500;
 const BOSS_SHOT_SPEED = 3.2;
 const BOSS_PATROL_SPEED = 2.4;
 const BOSS_REWARD = 200;
@@ -53,7 +53,7 @@ const ZOMBIE_TYPES = {
     normal: { width: ZOMBIE_WIDTH, height: ZOMBIE_HEIGHT, color: 0xff0000, speed: 1, bonusHealth: 0 },
     fast: { width: 28, height: 48, color: 0xff8844, speed: 1.65, bonusHealth: 0 },
     tough: { width: 42, height: 38, color: 0xaa44ff, speed: 0.7, bonusHealth: 2 },
-    boss: { width: 80, height: 70, color: 0x9955dd, speed: 0.35, bonusHealth: 15 }
+    boss: { width: 80, height: 70, color: 0x9955dd, speed: 0.35, bonusHealth: 50 }
 };
 const INITIAL_ZOMBIES_PER_WAVE = 7;
 const ZOMBIES_PER_WAVE_INCREASE = 3;
@@ -77,7 +77,7 @@ const BARRICADE_FIRST_WAVE = 4;
 const BARRICADE_WIDTH = 66;
 const BARRICADE_HEIGHT = 30;
 const BARRICADE_SPEED = 1.8;
-const BARRICADE_BASE_HEALTH = 5;
+const BARRICADE_BASE_HEALTH = 10;
 const ROAD_OBSTACLES = {
     log: { width: BARRICADE_WIDTH, height: BARRICADE_HEIGHT, texture: 'barricade' },
     car: { width: 54, height: 94, texture: 'road-car' },
@@ -146,7 +146,7 @@ const ROAD_TILE_HEIGHT = 128;
 const ROAD_SECTION_HEIGHT = 380;
 const ROAD_SECTION_KINDS = ['cut', 'tunnel', 'rail', 'bridge'];
 const BRIDGE_HEALTH = 3;
-const BRIDGE_OPEN_MS = 5000;
+const BRIDGE_OPEN_MS = 6000;
 const BRIDGE_WARNING_MS = 1800;
 const BRIDGE_TARGET_HEIGHT = 28;
 const SOLDIER_STEP_TICKS = 9;
@@ -166,7 +166,6 @@ const DECOY_SIZE = 32;
 const ENCOUNTER_CATALOG = [
     { id: 'rest', pieces: [], cost: 0, early: 3, late: 2, needs: [], minWave: 1, space: 0, lead: 0 },
     { id: 'gate', pieces: ['gate'], cost: 1, early: 5, late: 2, needs: [], minWave: 2, space: 88, lead: 1200 },
-    { id: 'upgrade', pieces: ['upgrade'], cost: 1, early: 5, late: 3, needs: [], minWave: 2, space: 25, lead: 1000 },
     { id: 'spikes', pieces: ['spikes'], cost: 2, early: 3, late: 2, needs: [], minWave: 3, space: 96, lead: 1600 },
     { id: 'barrier', pieces: ['barricade'], cost: 2, early: 3, late: 2, needs: [], minWave: 4, space: 66, lead: 1400 },
     { id: 'road', pieces: ['road'], cost: 2, early: 2, late: 2, needs: [], minWave: 6,
@@ -174,11 +173,11 @@ const ENCOUNTER_CATALOG = [
     { id: 'aid', pieces: ['medkit'], cost: 1, early: 2, late: 2, needs: [], minWave: 3, space: 25, lead: 1200, restWaves: 2 },
     { id: 'scout', pieces: ['scout'], cost: 1, early: 2, late: 2, needs: [], minWave: 3, space: 20, lead: 1200, restWaves: 2 },
     { id: 'decoy', pieces: ['decoy'], cost: 2, early: 2, late: 3, needs: [], minWave: 7, space: 32, lead: 1800, restWaves: 1 },
-    { id: 'decoy_supply', pieces: ['decoy', 'upgrade'], cost: 3, early: 0, late: 3, needs: ['decoy'], minWave: 10, space: 100, lead: 2200, restWaves: 2 },
-    { id: 'spike_horde', pieces: ['spikes'], cost: 3, early: 0, late: 5, needs: ['spikes'], minWave: 7,
-        space: 96, lead: 2200, horde: true, incompatible: ['road'] },
+    // JG-88: { id: 'spike_horde', pieces: ['spikes'], cost: 3, early: 0, late: 5, needs: ['spikes'], minWave: 7,
+    //     space: 96, lead: 2200, horde: true, incompatible: ['road'] },
     { id: 'log_barrel', pieces: ['barricade'], cost: 4, early: 0, late: 4, needs: ['barricade'], minWave: 8, space: 120, lead: 2200, barrel: true },
-    { id: 'horde_reward', pieces: ['gate'], cost: 3, early: 0, late: 5, needs: ['gate'], minWave: 8, space: 88, lead: 2200, horde: true }
+    // JG-88: { id: 'horde_reward', pieces: ['gate'], cost: 3, early: 0, late: 5, needs: ['gate'], minWave: 8,
+    //     space: 88, lead: 2200, horde: true }
 ].map(card => ({ incompatible: [], restWaves: 0, ...card }));
 
 // ============ CONFIG PHASER ============
@@ -589,7 +588,8 @@ function spawnRoadSection(kind, lane = 1, lanes = 3) {
     roadSection = { kind, bridgeHealth: kind === 'bridge' ? BRIDGE_HEALTH : 0,
         bridgeState: kind === 'bridge' ? 'folded' : null, bridgeClosesAt: 0, left: lane * laneWidth,
         right: (lane + (isRoadGap(kind) ? 1 : lanes)) * laneWidth,
-        y: -ROAD_SECTION_HEIGHT / 2, height: ROAD_SECTION_HEIGHT,
+        y: -ROAD_SECTION_HEIGHT / 2, previousY: -ROAD_SECTION_HEIGHT / 2,
+        height: ROAD_SECTION_HEIGHT,
         art: this.add.graphics().setDepth(-8),
         marker: this.add.text(GAME_WIDTH / 2, 202, kind === 'cut' ? 'ROAD GAP ↓' : 'NARROW ROAD ↓', {
             fontSize: '14px', fill: '#fff2cf', backgroundColor: '#6a3630', padding: { x: 5, y: 3 }
@@ -692,6 +692,7 @@ function updateRoadSection(time) {
     if (!roadSection) return;
     if (roadSection.bridgeState === 'open' && time >= roadSection.bridgeClosesAt)
         roadSection.bridgeState = 'closed';
+    roadSection.previousY = roadSection.y;
     roadSection.y += SOLDIER_POWERUP_SPEED;
     drawRoadSection();
     applyRoadContact.call(this);
@@ -1342,9 +1343,10 @@ function shootWhenReady(soldier, time) {
     soldier.nextShotAt = time + match.currentFireRate;
 }
 
-function getHordeSize() {
-    return match.currentWave >= 8 ? 4 : match.currentWave >= 4 ? 3 : 2;
-}
+// JG-88: reactivar junto con el plan de grupos, las parejas y su cadencia.
+// function getHordeSize() {
+//     return match.currentWave >= 8 ? 4 : match.currentWave >= 4 ? 3 : 2;
+// }
 
 function getLaneCenter(lane) {
     return (lane + 0.5) * GAME_WIDTH / ZOMBIE_SPAWN_LANES;
@@ -1357,6 +1359,13 @@ function isBossWave(wave = match.currentWave) {
 function getZombieGroup() {
     if (match.plannedWave === match.currentWave && match.zombiePlan.length)
         return match.zombiePlan[Math.min(match.zombiesSpawned, match.zombiePlan.length - 1)];
+    if (isBossWave()) return { type: 'boss', laneIndex: match.zombiesSpawned, continues: false };
+    const index = match.zombiesSpawned;
+    const type = match.currentWave < FAST_FIRST_WAVE ? 'normal'
+        : match.currentWave < TOUGH_FIRST_WAVE ? (index % 4 === 3 ? 'fast' : 'normal')
+            : ['normal', 'fast', 'normal', 'tough'][index % 4];
+    return { type, laneIndex: index * 2, continues: false, paired: false };
+    /* JG-88: distribución anterior en hordas, conservada para su reactivación.
     const size = getHordeSize();
     const index = match.zombiesSpawned;
     if (isBossWave()) return { type: 'boss', laneIndex: match.zombiesSpawned, continues: false };
@@ -1374,13 +1383,18 @@ function getZombieGroup() {
     const laneIndex = Math.floor(index / size);
     const type = match.currentWave < FAST_FIRST_WAVE ? 'normal' : ['fast', 'tough', 'normal'][laneIndex % 3];
     return { type, laneIndex, continues: (index + 1) % size !== 0 };
+    */
 }
 
 function getConcentratedZombieLane() {
+    // JG-88: desactivada la reserva de un carril para hordas.
+    return null;
+    /* Reactivar con las cartas horde y el plan de grupos.
     if (match.plannedWave === match.currentWave) return match.concentratedLane;
     const offset = match.currentWave - PAIRED_ZOMBIE_FIRST_WAVE;
     return offset >= 0 && offset % CONCENTRATED_WAVE_INTERVAL === 0
         ? Math.floor(offset / CONCENTRATED_WAVE_INTERVAL) % ZOMBIE_SPAWN_LANES : null;
+    */
 }
 
 function getNextZombiePositions(group = getZombieGroup()) {
@@ -1389,31 +1403,41 @@ function getNextZombiePositions(group = getZombieGroup()) {
     const entry = { y: -height, width, height,
         speed: match.zombiesSpeed * speed, queues: !boss, zombie: true };
     const traffic = getDescendingTraffic();
-    const fits = x => !roadBlocksEntry({ ...entry, x }) && canEnterTraffic({ ...entry, x }, traffic);
+    // Los flancos quedan ocultos por la roca hasta la boca inferior del túnel.
+    // Introducirlos allí haría visible al zombi demasiado cerca del jugador.
+    const fits = x => (roadSection?.kind !== 'tunnel' ||
+        (x - width / 2 >= roadSection.left && x + width / 2 <= roadSection.right)) &&
+        !roadBlocksEntry({ ...entry, x }) && canEnterTraffic({ ...entry, x }, traffic);
     if (boss) {
         const index = match.zombiesSpawned;
         const x = GAME_WIDTH * (index + 1) / (match.zombiesPerWave + 1);
         return fits(x) ? [x] : [];
     }
 
-    const reservedLane = getConcentratedZombieLane();
+    // JG-88: const reservedLane = getConcentratedZombieLane();
     const layout = match.waveObjects.find(event => event.offeredWave === match.currentWave && event.layout)?.layout;
     const tacticalLane = layout && (group.laneIndex % 3 === 2 ? layout.rewardLane : layout.pressureLane);
     const attracted = match.decoyUntil > simulationTime() ? match.decoyLane : null;
-    const preferred = attracted ?? reservedLane ?? tacticalLane ?? (match.currentWave - 1 + group.laneIndex * 2) % ZOMBIE_SPAWN_LANES;
-    const fixedCenter = attracted === null ? (reservedLane === null ? match.hordeX : getLaneCenter(reservedLane)) : null;
+    const preferred = attracted ?? tacticalLane ?? (match.currentWave - 1 + group.laneIndex * 2) % ZOMBIE_SPAWN_LANES;
+    // JG-88: un zombi por entrada, sin centro compartido ni pareja simultánea.
+    const fixedCenter = null;
+    const laneCount = ZOMBIE_SPAWN_LANES;
+    /* Reactivar junto con getHordeSize y el plan de grupos.
+    const fixedCenter = attracted === null && roadSection?.kind !== 'tunnel'
+        ? (reservedLane === null ? match.hordeX : getLaneCenter(reservedLane)) : null;
     const laneCount = fixedCenter === null ? ZOMBIE_SPAWN_LANES : 1;
     const separation = GAME_WIDTH / ZOMBIE_SPAWN_LANES / 2;
     const canPair = match.currentWave >= PAIRED_ZOMBIE_FIRST_WAVE &&
         (match.plannedWave === match.currentWave ? group.paired : match.currentWave % 2 === 1) &&
         group.continues && match.zombiesSpawned + 1 < match.zombiesPerWave && width + TRAFFIC_GAP <= separation;
+    */
 
     for (let offset = 0; offset < laneCount; offset++) {
         const center = fixedCenter ?? getLaneCenter((preferred + offset) % ZOMBIE_SPAWN_LANES);
-        if (canPair) {
-            const positions = [center - separation / 2, center + separation / 2];
-            if (positions.every(fits)) return positions;
-        }
+        // JG-88: if (canPair) {
+        //     const positions = [center - separation / 2, center + separation / 2];
+        //     if (positions.every(fits)) return positions;
+        // }
         if (fits(center)) return [center];
     }
     return [];
@@ -1421,9 +1445,9 @@ function getNextZombiePositions(group = getZombieGroup()) {
 
 function getNextZombieX() {
     if (isBossWave()) return GAME_WIDTH * (match.zombiesSpawned + 1) / (match.zombiesPerWave + 1);
-    const reservedLane = getConcentratedZombieLane();
-    if (reservedLane !== null) return getLaneCenter(reservedLane);
-    if (match.hordeX !== null) return match.hordeX;
+    // JG-88: la advertencia usa la próxima entrada individual real.
+    // Antes: if (reservedLane !== null) return getLaneCenter(reservedLane);
+    // Antes: if (match.hordeX !== null) return match.hordeX;
     const positions = getNextZombiePositions();
     return positions.length ? (positions[0] + positions.at(-1)) / 2 : null;
 }
@@ -1438,14 +1462,17 @@ function handleZombieSpawning(time) {
         return;
     }
 
-    for (const x of positions) spawnZombie.call(this, group.type, x);
-    match.zombiesSpawned += positions.length;
+    spawnZombie.call(this, group.type, positions[0]);
+    match.zombiesSpawned++;
+    const interval = match.spawnInterval;
+    /* JG-88: cadencia corta y centro compartido de la horda, inactivos.
     const moreInHorde = match.zombiesSpawned < match.zombiesPerWave &&
         (positions.length === 1 ? group.continues : match.zombiesSpawned % getHordeSize() !== 0);
     match.hordeX = moreInHorde ? (positions[0] + positions.at(-1)) / 2 : null;
     const memberInterval = match.currentWave < BOSS_WAVE ? EARLY_HORDE_MEMBER_INTERVAL : HORDE_MEMBER_INTERVAL;
     const interval = moreInHorde
         ? Math.min(memberInterval, Math.round(match.spawnInterval * 0.75)) : match.spawnInterval;
+    */
     match.lastSpawn = time + (isBossWave() ? Math.max(interval, BOSS_ENTRY_WARNING_MS) : interval);
     match.entryWarningLead = getEntryWarningLead(interval);
 }
@@ -1884,6 +1911,19 @@ function bucketZombiesByLane(enemies) {
     return lanes;
 }
 
+function tunnelWallBlocksBullet(bullet, fromY = bullet.y) {
+    const section = roadSection;
+    if (section?.kind !== 'tunnel') return false;
+    const outsideRoad = bullet.x - bullet.width / 2 < section.left ||
+        bullet.x + bullet.width / 2 > section.right;
+    if (!outsideRoad) return false;
+    // Barrer el movimiento de la bala y el del túnel en el mismo paso.
+    const top = Math.min(section.previousY ?? section.y, section.y) - section.height / 2;
+    const bottom = Math.max(section.previousY ?? section.y, section.y) + section.height / 2;
+    return Math.max(fromY, bullet.y) + bullet.height / 2 > top &&
+        Math.min(fromY, bullet.y) - bullet.height / 2 < bottom;
+}
+
 function handleBulletCollisions() {
     const shots = [...bullets.children.entries];
     if (!shots.length) return;
@@ -1893,6 +1933,12 @@ function handleBulletCollisions() {
 
     for (const bullet of shots) {
         if (!bullet.active) continue;
+        const previousY = bullet.previousY ?? bullet.y;
+        bullet.previousY = bullet.y;
+        if (tunnelWallBlocksBullet(bullet, previousY)) {
+            bullet.destroy();
+            continue;
+        }
         const candidates = lanes ? lanes[getCollisionLane(bullet.x)] : enemies;
         let hit = false;
         for (const zombie of candidates) {
@@ -1955,6 +2001,7 @@ function cleanupOffscreenBullets() {
 
 function shootBulletFrom(soldier) {
     const bullet = this.add.image(soldier.x, soldier.y - PLAYER_HEIGHT / 2 - 10, 'bullet');
+    bullet.previousY = bullet.y;
     this.physics.add.existing(bullet);
     bullets.add(bullet);
     bullet.body.setVelocityY(-BULLET_SPEED);
@@ -2280,7 +2327,8 @@ function spawnLanePickup(type, preferredLane, behindBarrier = false) {
 function planWaveObjects(carry = []) {
     const wave = match.currentWave;
     const duration = Math.max(WAVE_OBJECT_MIN_DURATION_MS,
-        match.zombiesPerWave * Math.min(match.spawnInterval, HORDE_MEMBER_INTERVAL));
+        match.zombiesPerWave * match.spawnInterval);
+    // JG-88: antes se estimaba con Math.min(match.spawnInterval, HORDE_MEMBER_INTERVAL).
     const progress = Math.min(1, (wave - 1) / ENCOUNTER_THREAT_RAMP_WAVES);
     // El crecimiento de salud, velocidad y cantidad ya consume parte del presupuesto.
     const pressure = Math.min(4, (wave - 1) * 0.08 + Math.max(0, match.zombiesSpeed - 2));
@@ -2360,12 +2408,11 @@ function planWaveObjects(carry = []) {
                 : ROAD_OBSTACLE_ORDER[Math.floor(encounterRandom() * ROAD_OBSTACLE_ORDER.length)];
             if (type === 'road') event.roadKind = ROAD_SECTION_KINDS[
                 Math.floor(encounterRandom() * ROAD_SECTION_KINDS.length)];
-            if (type === 'upgrade') event.pickupType = pickPowerupType();
             match.waveObjects.push(event);
             occupied.add(type);
             if (!match.encounterExposure[type]) match.waveNovelty = type;
         }
-        if (card.horde) match.concentratedLane = lane;
+        // JG-88: if (card.horde) match.concentratedLane = lane;
         budget -= card.cost;
         previous = card;
     }
@@ -2382,8 +2429,8 @@ function planWaveObjects(carry = []) {
         progress: Infinity, retryAt: 0, done: false, offeredWave: wave
     });
     match.encounterRandomState = randomState;
-    for (let index = 0, groupIndex = 0; index < match.zombiesPerWave; groupIndex++) {
-        const groupSize = 1 + Math.floor(encounterRandom() * getHordeSize());
+    for (let index = 0; index < match.zombiesPerWave; index++) {
+        // JG-88: const groupSize = 1 + Math.floor(encounterRandom() * getHordeSize());
         const variants = [{ type: 'normal', weight: 8 },
             { type: 'fast', weight: wave >= FAST_FIRST_WAVE ? 1 + progress * 4 : 0 },
             { type: 'tough', weight: wave >= TOUGH_FIRST_WAVE ? 1 + progress * 3 : 0 }]
@@ -2391,10 +2438,12 @@ function planWaveObjects(carry = []) {
                 match.encounterExposure[option.type] || !match.waveNovelty));
         const type = encounterChoice(variants, option => option.weight).type;
         if (type !== 'normal' && !match.encounterExposure[type]) match.waveNovelty = type;
-        const paired = wave >= PAIRED_ZOMBIE_FIRST_WAVE && encounterRandom() < progress * 0.6;
-        for (let member = 0; member < groupSize && index < match.zombiesPerWave; member++, index++)
-            match.zombiePlan.push({ type, laneIndex: groupIndex * 2,
-                continues: member + 1 < groupSize && index + 1 < match.zombiesPerWave, paired });
+        // JG-88: const paired = wave >= PAIRED_ZOMBIE_FIRST_WAVE && encounterRandom() < progress * 0.6;
+        // for (let member = 0; member < groupSize && index < match.zombiesPerWave; member++, index++)
+        //     match.zombiePlan.push({ type, laneIndex: groupIndex * 2,
+        //         continues: member + 1 < groupSize && index + 1 < match.zombiesPerWave, paired });
+        match.zombiePlan.push({ type, laneIndex: Math.floor(encounterRandom() * ZOMBIE_SPAWN_LANES),
+            continues: false, paired: false });
     }
 }
 
@@ -2443,14 +2492,6 @@ function updateWaveObjects(time) {
             if (!entered && match.lives < STARTING_LIVES && !hasPickup(PICKUP_TYPES.MEDKIT)) {
                 entered = spawnLanePickup.call(this, PICKUP_TYPES.MEDKIT, undefined, true);
                 match.medkitSpawnedThisWave = entered;
-            }
-        } else if (event.type === 'upgrade') {
-            // Una mejora soltada por un zombi ya cubre esta entrada.
-            entered = match.powerupSpawnedThisWave;
-            if (!entered) {
-                entered = spawnLanePickup.call(this, event.pickupType ?? getWavePowerupType(),
-                    event.lane, event.afterBarrier);
-                match.powerupSpawnedThisWave = entered;
             }
         } else if (event.type === 'road') {
             if (!roadSection) {
