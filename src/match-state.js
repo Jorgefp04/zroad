@@ -42,6 +42,8 @@ function createMatchState({
         wavePowerupType: null,
         medkitSpawnedThisWave: false,
         numSoldiers: 1,
+        soldierLimit: 4,
+        bossesDefeatedInWave: 0,
         formationEdge: 0,
         edgeFormationStep: 0,
         edgeOpeningStep: 0,

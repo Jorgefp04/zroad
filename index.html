@@ -17,13 +17,48 @@
             height: 100dvh;
             touch-action: none;
         }
+        #records {
+            position: fixed;
+            left: 50%;
+            transform: translateX(-50%);
+            z-index: 10;
+            width: min(82vw, 340px);
+            box-sizing: border-box;
+            padding: 10px 14px;
+            border: 1px solid #619c98;
+            border-radius: 10px;
+            background: #10242de9;
+            color: #e5f2f5;
+            font: 14px/1.35 system-ui, sans-serif;
+            text-align: center;
+        }
+        #records[hidden], #records-form[hidden] { display: none; }
+        #records[data-mode="menu"] { top: 2vh; }
+        #records[data-mode="finished"] { bottom: 2vh; }
+        #records h2 { margin: 0 0 5px; font-size: 17px; }
+        #records-list { margin: 0; padding: 0; list-style: none; }
+        #records-status { margin: 4px 0 0; }
+        #records-form { display: flex; gap: 6px; justify-content: center; margin-top: 7px; }
+        #records-name { width: 120px; min-width: 0; font: inherit; }
+        #records button { font: inherit; }
         #game canvas { display: block; }
     </style>
 </head>
 <body>
     <main id="game"></main>
+    <section id="records" data-mode="menu" aria-label="Récords mundiales" hidden>
+        <h2>Top 5 mundial</h2>
+        <ol id="records-list"></ol>
+        <p id="records-status" role="status"></p>
+        <form id="records-form" hidden>
+            <label for="records-name">Nombre</label>
+            <input id="records-name" name="name" maxlength="40" autocomplete="nickname" required>
+            <button type="submit">Guardar</button>
+        </form>
+    </section>
     <script src="lib/phaser.js"></script>
     <script src="src/match-state.js"></script>
-<script src="src/game.js"></script>
+    <script src="src/records.js"></script>
+    <script src="src/game.js"></script>
 </body>
 </html>

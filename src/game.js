@@ -103,6 +103,9 @@ const BASE_SPAWN_INTERVAL = 2000;
 const SPAWN_INTERVAL_REDUCTION = 100;
 const MIN_SPAWN_INTERVAL = 500;
 const POWERUP_SIZE = 25;
+const SUPPLY_ENTRY_MIN_MS = 600;
+const SUPPLY_ENTRY_SPREAD_MS = 600;
+const SUPPLY_ENTRY_DURATION_FRACTION = 0.12;
 const POWERUP_FALL_SPEED = 3;
 const PICKUP_TYPES = { RAPID_FIRE: 0, DAMAGE: 1, SPEED: 2, MEDKIT: 3, PIERCING: 4 };
 const EARLY_POWERUP_FIRST_WAVE = 2;
@@ -124,6 +127,7 @@ const SOLDIER_SPACING = Math.min(formation.spacing,
     Math.floor((MAX_FORMATION_WIDTH - PLAYER_WIDTH) / (SOLDIERS_PER_ROW - 1)));
 const MAX_SOLDIER_ROWS = 3;
 const MAX_SOLDIERS = SOLDIERS_PER_ROW * MAX_SOLDIER_ROWS;
+const BOSS_SOLDIER_LIMIT_INCREASE = 2;
 const SOLDIER_ROW_GAP = formation.rowGap;
 const SINGLE_ROW_BOTTOM_MARGIN = 50;
 const SCOUT_ENTRY_MS = 6500;
@@ -278,6 +282,7 @@ function stepSimulation() {
     updateEntities.call(this);
     updateBossShots.call(this, time);
     recordVisibleEncounters();
+    checkWaveComplete.call(this);
     if (match.gameOver) return; // No procesar impactos después de perder la última vida.
     updateScout.call(this, time);
     handleBulletCollisions.call(this);
@@ -533,6 +538,10 @@ function createGameTextures() {
         art.fillTriangle(x, 7, x + 4, 7, x + 2, 3).fillRect(x, 7, 4, 11);
     }
     art.generateTexture('powerup-' + PICKUP_TYPES.PIERCING, POWERUP_SIZE, POWERUP_SIZE);
+    art.clear().fillStyle(0x495448).fillRoundedRect(0, 0, POWERUP_SIZE, POWERUP_SIZE, 3);
+    art.fillStyle(0xc3b78d).fillRect(3, 4, 19, 3).fillRect(3, 18, 19, 3);
+    for (const x of [6, 11, 16]) art.fillRect(x, 10, 3, 6);
+    art.generateTexture('supply-crate', POWERUP_SIZE, POWERUP_SIZE);
     art.destroy();
 }
 
@@ -828,6 +837,7 @@ function getFormationSlots(count, center, edge = 0, step = 0) {
 }
 
 function updateSoldiersFormation() {
+    match.numSoldiers = Phaser.Math.Clamp(match.numSoldiers, 0, match.soldierLimit);
     const oldSoldiers = [...players.children.entries];
     let center = GAME_WIDTH / 2;
     if (oldSoldiers.length) {
@@ -997,7 +1007,7 @@ function createUI() {
     }).setOrigin(1, 0).setVisible(false);
     updateScoreDisplay();
     statsText = this.add.text(10, 83, '', { fontSize: '16px', fill: '#9de6b5' });
-    soldiersText = this.add.text(10, 108, 'Soldiers: 1', { fontSize: '16px', fill: '#9de6b5' });
+    soldiersText = this.add.text(10, 108, 'Soldiers: 1 / ' + match.soldierLimit, { fontSize: '16px', fill: '#9de6b5' });
     powerupText = this.add.text(10, 145, '', { fontSize: '16px', fill: '#fff39b' });
     piercingText = this.add.text(10, 190, '', { fontSize: '16px', fill: '#83eeff' }).setDepth(10);
     rapidFireText = this.add.text(10, 168, '', { fontSize: '16px', fill: '#ff9ded' });
@@ -1054,6 +1064,7 @@ function createUI() {
 }
 
 function createStartMenu() {
+    if (typeof window !== 'undefined') window.zroadRecords?.showMenu();
     const background = this.add.rectangle(GAME_WIDTH / 2, GAME_HEIGHT / 2,
         GAME_WIDTH, GAME_HEIGHT, 0x0c1620).setAlpha(0.9);
     const title = this.add.text(GAME_WIDTH / 2, 230, 'ZOMBIE DEFENSE', {
@@ -1090,6 +1101,7 @@ function createStartMenu() {
 function startGame() {
     if (match.gameStarted || match.gameOver) return;
     match.gameStarted = true;
+    if (typeof window !== 'undefined') window.zroadRecords?.hide();
     recordProgressText.setVisible(true);
     pauseButton.setVisible(true);
     menuOverlay?.destroy();
@@ -1893,9 +1905,24 @@ function handleBulletCollisions() {
             decoy.label.setText('HORDE -> ' + (decoy.lane + 1));
             continue;
         }
+        const crate = powerups.children.entries.find(pickup => pickup.active && pickup.sealed &&
+            sweepsObstacle(bullet, bullet.x, bullet.x, pickup));
+        if (crate) {
+            revealSupplyCrate(bullet, crate);
+            continue;
+        }
         const gate = soldierPowerups.find(candidate => checkGateCollision(bullet, candidate));
         if (gate) processBulletPowerupHit(bullet, gate);
     }
+}
+
+function revealSupplyCrate(bullet, crate) {
+    if (!bullet.active || !crate.active || !crate.sealed) return;
+    bullet.destroy();
+    crate.sealed = false;
+    crate.powerupType = crate.hiddenPickupType;
+    delete crate.hiddenPickupType;
+    crate.setTexture('powerup-' + crate.powerupType);
 }
 
 function cleanupOffscreenBullets() {
@@ -1987,11 +2014,11 @@ function getInitialGateValue(width) {
 }
 
 function getSoldierCountAfterGate(gate) {
-    return Phaser.Math.Clamp(match.numSoldiers + gate.value, 0, MAX_SOLDIERS);
+    return Phaser.Math.Clamp(match.numSoldiers + gate.value, 0, match.soldierLimit);
 }
 
 function updateSoldierCountDisplay() {
-    soldiersText.setText('Soldiers: ' + match.numSoldiers);
+    soldiersText.setText('Soldiers: ' + match.numSoldiers + ' / ' + match.soldierLimit);
     soldierPowerups.forEach(updateGateDisplay);
 }
 
@@ -2090,6 +2117,14 @@ function damageZombie(zombie, damage, completeWave = true) {
         
         match.score += zombie.type === 'boss' ? BOSS_REWARD : ZOMBIE_REWARD;
         updateScoreDisplay();
+        if (zombie.type === 'boss' && isBossWave()) {
+            match.bossesDefeatedInWave++;
+            if (match.bossesDefeatedInWave === match.zombiesPerWave) {
+                match.soldierLimit = Math.min(MAX_SOLDIERS,
+                    match.soldierLimit + BOSS_SOLDIER_LIMIT_INCREASE);
+                updateSoldierCountDisplay();
+            }
+        }
         
         // Las mejoras se deciden al planificar la oleada, nunca por bajas fortuitas.
         
@@ -2118,7 +2153,7 @@ function collectSoldierPowerup(gate) {
 
     // Mensajes según resultado
     if (newSoldiers === match.numSoldiers) {
-        if (match.numSoldiers === MAX_SOLDIERS && gate.value > 0) {
+        if (match.numSoldiers === match.soldierLimit && gate.value > 0) {
             showUpgradeText.call(this, 'MAX SOLDIERS REACHED!');
         } else {
             showUpgradeText.call(this, 'NO CHANGE');
@@ -2187,7 +2222,7 @@ function updateScout(time) {
 
     animateCollection.call(this, scout.x, scout.y);
     clearScout();
-    if (match.numSoldiers < MAX_SOLDIERS) {
+    if (match.numSoldiers < match.soldierLimit) {
         match.numSoldiers++;
         updateSoldiersFormation.call(this);
         updateSoldierCountDisplay();
@@ -2314,6 +2349,19 @@ function planWaveObjects(carry = []) {
         budget -= card.cost;
         previous = card;
     }
+    const randomState = match.encounterRandomState;
+    // Oferta adicional: independiente del presupuesto y de otras recompensas.
+    const lanes = Array.from({ length: ZOMBIE_SPAWN_LANES }, (_, lane) => lane)
+        .filter(lane => lane !== getConcentratedZombieLane());
+    match.waveObjects.unshift({
+        type: 'supply', card: 'supply', cost: 0, guaranteed: true,
+        lane: lanes[Math.floor(encounterRandom() * lanes.length)],
+        pickupType: pickPowerupType(),
+        due: match.waveStartedAt + Math.min(duration * SUPPLY_ENTRY_DURATION_FRACTION,
+            SUPPLY_ENTRY_MIN_MS + encounterRandom() * SUPPLY_ENTRY_SPREAD_MS),
+        progress: Infinity, retryAt: 0, done: false, offeredWave: wave
+    });
+    match.encounterRandomState = randomState;
     for (let index = 0, groupIndex = 0; index < match.zombiesPerWave; groupIndex++) {
         const groupSize = 1 + Math.floor(encounterRandom() * getHordeSize());
         const variants = [{ type: 'normal', weight: 8 },
@@ -2349,7 +2397,15 @@ function updateWaveObjects(time) {
             if (!barrier.done || time < barrier.enteredAt + TACTICAL_REWARD_DELAY_MS) continue;
         }
         let entered = false;
-        if (event.type === 'gate' && !soldierPowerups.length) {
+        if (event.type === 'supply') {
+            // Carril fijo: esperar tráfico/terreno sin caducar ni volver a sortear.
+            const entry = { x: getLaneCenter(event.lane), y: -POWERUP_SIZE,
+                width: POWERUP_SIZE, height: POWERUP_SIZE, speed: POWERUP_FALL_SPEED, queues: true };
+            if (!roadBlocksEntry(entry) && canEnterTraffic(entry)) {
+                createPickup.call(this, entry.x, entry.y, event.pickupType, true);
+                entered = true;
+            }
+        } else if (event.type === 'gate' && !soldierPowerups.length) {
             spawnSoldierPowerup.call(this, event.lane, event.gateWidth);
             entered = soldierPowerups.length > 0;
         } else if (event.type === 'spikes' && !spikeStrip) {
@@ -2405,7 +2461,7 @@ function updateWaveObjects(time) {
         if (entered) {
             event.enteredAt = time + (event.type === 'scout' ? SCOUT_WARNING_MS : 0);
             const shape = event.type === 'gate' ? soldierPowerups.at(-1)?.circle
-                : event.type === 'upgrade' || event.type === 'medkit'
+                : event.type === 'upgrade' || event.type === 'medkit' || event.type === 'supply'
                     ? powerups.children.entries.at(-1)
                     : event.type === 'spikes' ? spikeStrip?.shape
                     : event.type === 'barricade' ? barricade?.shape
@@ -2465,14 +2521,17 @@ function spawnPowerup(x, y, type) {
     return createPickup.call(this, x, y, type);
 }
 
-function createPickup(x, y, type) {
-    const powerup = this.add.image(x, y, 'powerup-' + type);
+function createPickup(x, y, type, sealed = false) {
+    const powerup = this.add.image(x, y, sealed ? 'supply-crate' : 'powerup-' + type);
+    powerup.sealed = sealed;
+    powerup.guaranteedSupply = sealed;
+    if (sealed) powerup.hiddenPickupType = type;
     if (!reducedMotion) {
         powerup.setAlpha(0.55);
         this.tweens.add({ targets: powerup, alpha: 1, duration: 180, ease: 'Sine.Out' });
     }
     this.physics.add.existing(powerup);
-    powerup.powerupType = type;
+    powerup.powerupType = sealed ? null : type;
     powerups.add(powerup);
     if (type === PICKUP_TYPES.MEDKIT) {
         medkitMarker.x = powerup.x;
@@ -2492,7 +2551,7 @@ function animateCollection(x, y) {
 }
 
 function collectPowerup(player, powerup) {
-    if (match.gameOver || !powerup.active) return;
+    if (match.gameOver || !powerup.active || powerup.sealed) return;
     const type = powerup.powerupType;
     animateCollection.call(this, powerup.x, powerup.y);
     powerup.destroy();
@@ -2712,7 +2771,8 @@ function hitPlayer() {
 }
 
 function checkWaveComplete() {
-    if (match.gameStarted && !match.gameOver && match.zombiesInWave <= 0 && match.zombiesSpawned >= match.zombiesPerWave) {
+    if (match.gameStarted && !match.gameOver && match.zombiesInWave <= 0 && match.zombiesSpawned >= match.zombiesPerWave &&
+        !match.waveObjects.some(event => event.guaranteed && !event.seen)) {
         advanceWave.call(this);
     }
 }
@@ -2725,12 +2785,15 @@ function advanceWave() {
     match.decoyUntil = 0;
     for (const shot of bossShots) shot.destroy();
     bossShots = [];
-    const carry = match.waveObjects.filter(event => !event.cancelled &&
+    const carry = match.waveObjects.filter(event => !event.guaranteed && !event.cancelled &&
         (!event.done || !event.seen));
     clearScout();
     scoutEnteredThisWave = false;
     match.currentWave++;
     if (isBossWave()) {
+        for (const pickup of [...powerups.children.entries]) {
+            if (pickup.guaranteedSupply) pickup.destroy();
+        }
         match.deferredEncounters.push(...carry.filter(event => !event.done));
     } else if (match.deferredEncounters.length) {
         const lead = simulationTime() + ENTRY_WARNING_MS;
@@ -2760,6 +2823,7 @@ function advanceWave() {
     match.spawnInterval = Math.max(MIN_SPAWN_INTERVAL, BASE_SPAWN_INTERVAL - (match.currentWave - 1) * SPAWN_INTERVAL_REDUCTION);
     
     match.zombiesSpawned = 0;
+    match.bossesDefeatedInWave = 0;
     match.hordeX = null;
     const warningLead = isBossWave() ? BOSS_ENTRY_WARNING_MS : ENTRY_WARNING_MS;
     match.lastSpawn = Math.max(match.lastSpawn, simulationTime() + warningLead);
@@ -2788,6 +2852,7 @@ function triggerGameOver() {
     restartText.setVisible(true);
     recordProgressText.setVisible(false);
     scoreText.setText('Final Score: ' + match.score);
+    if (typeof window !== 'undefined') window.zroadRecords?.showGameOver(match.score);
 
     bestScore = Math.max(bestScore, readBestScore());
     const difference = match.score - bestScore;
