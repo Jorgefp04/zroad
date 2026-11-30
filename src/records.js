@@ -4,6 +4,9 @@
     const form = document.getElementById('records-form');
     const input = document.getElementById('records-name');
     const status = document.getElementById('records-status');
+    const scoreLabel = document.getElementById('records-score');
+    const retry = document.getElementById('records-retry');
+    const replay = document.getElementById('records-replay');
     const enabled = location.protocol === 'https:' ||
         (location.hostname === 'localhost' && location.port === '8788');
     let records = [];
@@ -11,6 +14,7 @@
     let submissionId = null;
     let sending = false;
     let viewVersion = 0;
+    let restartGame = null;
 
     function draw() {
         list.replaceChildren();
@@ -31,6 +35,7 @@
             status.textContent = 'Ranking disponible en la versión online';
             return;
         }
+        retry.hidden = true;
         const version = ++viewVersion;
         try {
             const response = await fetch('/api/records', { cache: 'no-store' });
@@ -51,6 +56,7 @@
             if (version === viewVersion) {
                 form.hidden = true;
                 status.textContent = 'Ranking temporalmente no disponible';
+                retry.hidden = false;
             }
         }
     }
@@ -59,22 +65,32 @@
         viewVersion++;
         panel.hidden = false;
         panel.dataset.mode = 'menu';
+        scoreLabel.hidden = true;
+        replay.hidden = true;
         form.hidden = true;
         status.textContent = '';
+        draw();
         refresh();
     }
 
-    function showGameOver(score) {
+    function showGameOver(score, onRestart) {
         viewVersion++;
         panel.hidden = false;
         panel.dataset.mode = 'finished';
         gameScore = score;
+        restartGame = onRestart;
+        scoreLabel.textContent = `Puntuación final: ${score}`;
+        scoreLabel.hidden = false;
+        replay.hidden = false;
         submissionId = enabled && globalThis.crypto?.randomUUID ? crypto.randomUUID() : null;
         form.hidden = true;
         status.textContent = 'Consultando clasificación…';
+        draw();
         refresh();
     }
 
+    retry.addEventListener('click', refresh);
+    replay.addEventListener('click', () => restartGame?.());
     form.addEventListener('keydown', event => event.stopPropagation());
     form.addEventListener('submit', async event => {
         event.preventDefault();
@@ -114,5 +130,6 @@
         viewVersion++;
         panel.hidden = true;
         form.hidden = true;
+        retry.hidden = true;
     } };
 })();

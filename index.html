@@ -21,7 +21,7 @@
             position: fixed;
             left: 50%;
             transform: translateX(-50%);
-            z-index: 10;
+            z-index: 100;
             width: min(82vw, 340px);
             box-sizing: border-box;
             padding: 10px 14px;
@@ -34,8 +34,19 @@
         }
         #records[hidden], #records-form[hidden] { display: none; }
         #records[data-mode="menu"] { top: 2vh; }
-        #records[data-mode="finished"] { bottom: 2vh; }
+        #records[data-mode="finished"] {
+            top: 50%;
+            transform: translate(-50%, -50%);
+            width: min(90vw, 380px);
+            max-height: 90dvh;
+            overflow-y: auto;
+            padding: 20px;
+            border: 2px solid #81f0da;
+            box-shadow: 0 0 0 100vmax #0009, 0 12px 35px #000a;
+        }
         #records h2 { margin: 0 0 5px; font-size: 17px; }
+        #records-score[hidden], #records-retry[hidden], #records-replay[hidden] { display: none; }
+        #records-score { margin: 4px 0 10px; font-weight: 700; }
         #records-list { margin: 0; padding: 0; list-style: none; }
         #records-status { margin: 4px 0 0; }
         #records-form { display: flex; gap: 6px; justify-content: center; margin-top: 7px; }
@@ -48,13 +59,16 @@
     <main id="game"></main>
     <section id="records" data-mode="menu" aria-label="Récords mundiales" hidden>
         <h2>Top 5 mundial</h2>
+        <p id="records-score" hidden></p>
         <ol id="records-list"></ol>
         <p id="records-status" role="status"></p>
+        <button id="records-retry" type="button" hidden>Reintentar ranking</button>
         <form id="records-form" hidden>
             <label for="records-name">Nombre</label>
             <input id="records-name" name="name" maxlength="40" autocomplete="nickname" required>
             <button type="submit">Guardar</button>
         </form>
+        <button id="records-replay" type="button" hidden>Jugar otra vez</button>
     </section>
     <script src="lib/phaser.js"></script>
     <script src="src/match-state.js"></script>

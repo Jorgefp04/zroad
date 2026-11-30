@@ -1063,8 +1063,28 @@ function createUI() {
     updateStatsDisplay();
 }
 
+function showWorldRecords(mode, score, restart) {
+    if (typeof window === 'undefined') return;
+    if (window.zroadRecords) {
+        if (mode === 'menu') window.zroadRecords.showMenu();
+        else if (mode === 'finished') window.zroadRecords.showGameOver(score, restart);
+        else window.zroadRecords.hide();
+        return;
+    }
+    // Si no carga el script del ranking, el final de partida sigue mostrando
+    // una explicación visible en vez de dejar el panel oculto sin aviso.
+    const panel = document.getElementById('records');
+    if (!panel) return;
+    panel.hidden = mode === 'playing';
+    panel.dataset.mode = mode;
+    if (mode !== 'playing') {
+        document.getElementById('records-status').textContent =
+            'No se ha cargado el ranking. Comprueba /src/records.js';
+    }
+}
+
 function createStartMenu() {
-    if (typeof window !== 'undefined') window.zroadRecords?.showMenu();
+    showWorldRecords('menu');
     const background = this.add.rectangle(GAME_WIDTH / 2, GAME_HEIGHT / 2,
         GAME_WIDTH, GAME_HEIGHT, 0x0c1620).setAlpha(0.9);
     const title = this.add.text(GAME_WIDTH / 2, 230, 'ZOMBIE DEFENSE', {
@@ -1101,7 +1121,7 @@ function createStartMenu() {
 function startGame() {
     if (match.gameStarted || match.gameOver) return;
     match.gameStarted = true;
-    if (typeof window !== 'undefined') window.zroadRecords?.hide();
+    showWorldRecords('playing');
     recordProgressText.setVisible(true);
     pauseButton.setVisible(true);
     menuOverlay?.destroy();
@@ -2852,7 +2872,7 @@ function triggerGameOver() {
     restartText.setVisible(true);
     recordProgressText.setVisible(false);
     scoreText.setText('Final Score: ' + match.score);
-    if (typeof window !== 'undefined') window.zroadRecords?.showGameOver(match.score);
+    showWorldRecords('finished', match.score, () => this.scene.restart());
 
     bestScore = Math.max(bestScore, readBestScore());
     const difference = match.score - bestScore;

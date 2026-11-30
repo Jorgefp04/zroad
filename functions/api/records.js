@@ -15,7 +15,8 @@ export async function onRequestGet({ env }) {
     if (!env.LEADERBOARD_DB) return reply({ error: 'Ranking no configurado' }, 503);
     try {
         return reply({ records: await topFive(env.LEADERBOARD_DB) });
-    } catch {
+    } catch (error) {
+        console.error('GET /api/records:', error);
         return reply({ error: 'Ranking temporalmente no disponible' }, 503);
     }
 }
@@ -62,7 +63,8 @@ export async function onRequestPost({ env, request }) {
         ).bind(score, score, saved.id).first() : null;
         return reply({ records, position: rank?.position <= 5 ? rank.position : null,
             accepted: Boolean(saved), listed: Boolean(saved && rank?.position <= 5) });
-    } catch {
+    } catch (error) {
+        console.error('POST /api/records:', error);
         return reply({ error: 'No se pudo guardar el resultado' }, 503);
     }
 }

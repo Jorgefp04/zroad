@@ -6,6 +6,9 @@ Tras configurar Cloudflare como indica [CLOUDFLARE_RECORDS.md](CLOUDFLARE_RECORD
 abre el juego publicado, comprueba el top 5 en el menú, juega una partida y
 termina para escribir el nombre y consultar el puesto confirmado. Repite
 con otra partida y comprueba que el récord personal local sigue apareciendo.
+El final muestra siempre el panel mundial, incluso si la puntuación queda
+fuera del top 5. Si la consulta falla, el panel enseña un aviso y un botón
+para reintentar; «Jugar otra vez» reinicia la escena.
 En PowerShell, `python tools/run_tests.py` ejecuta la regresión completa;
 `node --test tests/records.test.cjs tests/records-client.test.cjs` comprueba
 la API y el cliente de forma aislada.
