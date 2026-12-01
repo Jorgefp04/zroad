@@ -1,4 +1,4 @@
-// Adaptador Phaser: usa el estado compartido de la escena.
+// Adaptador Phaser: usa el estado compartido de la escena
 
 function getLaneCenter(lane) {
     return (lane + 0.5) * GAME_WIDTH / ZOMBIE_SPAWN_LANES;
