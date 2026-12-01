@@ -1,0 +1,54 @@
+:root { color-scheme: dark; font-family: system-ui, sans-serif; background: #101820; color: #e8eef2; }
+* { box-sizing: border-box; }
+body { margin: 0; padding: 16px; }
+a { color: #86d9ff; }
+a:hover { color: #fff; }
+:focus-visible { outline: 3px solid #ffd086; outline-offset: 3px; }
+[hidden] { display: none !important; }
+.page-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 14px; }
+h1 { font-size: 1.3rem; margin: 0; }
+h2 { font-size: 1rem; margin: 0 0 6px; }
+.review-layout { display: grid; grid-template-columns: 330px minmax(0, 1fr); gap: 20px; max-width: 1500px; margin: auto; }
+aside, main { min-width: 0; }
+main { display: flex; flex-direction: column; height: calc(100dvh - 78px); }
+main > :not(#game) { flex-shrink: 0; }
+#caseBrowser { background: #1a2732; border: 1px solid #435766; border-radius: 8px; }
+summary { cursor: pointer; padding: 10px; font-weight: 600; }
+nav { padding: 0 12px 12px; }
+nav label { display: block; margin: 8px 0 4px; }
+input, select, button { font: inherit; background: #253b4b; color: inherit; border: 1px solid #7693a6; border-radius: 4px; padding: 8px; }
+input, select { width: 100%; }
+button { cursor: pointer; }
+#clearFilters { margin-top: 8px; }
+nav p, time, #filterStatus, .controls-help { color: #b6c7d3; font-size: .8rem; }
+#reviewCases { max-height: calc(100svh - 390px); min-height: 120px; overflow-y: auto; overscroll-behavior: contain; padding-left: 26px; margin-bottom: 0; }
+#reviewCases li { padding: 10px 6px; border-top: 1px solid #435766; line-height: 1.5; font-size: .9rem; }
+time { display: block; }
+#reviewCases a[aria-current] { color: #ffe1a8; font-weight: 700; }
+#reviewCases li:has(a[aria-current]) { background: #293f4c; border-radius: 4px; }
+.controls-help { margin: 0 0 6px; }
+.play-checks { font-size: .85rem; }
+.play-checks ol { max-height: 180px; overflow: auto; }
+#result { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 90px; overflow: auto; margin: 6px 0; padding: 8px; border-left: 3px solid #86d9ff; background: #1a2732; font-size: .8rem; }
+#replay { margin-bottom: 6px; }
+#game { position: relative; width: 100%; flex: 1; min-height: 180px; background: #080e14; touch-action: none; }
+#game canvas { position: absolute; display: block; touch-action: none; }
+#balanceOptions { font-size: .85rem; }
+@media (max-width: 760px) {
+    body { padding: 8px; }
+    .page-header { gap: 8px; margin-bottom: 8px; }
+    h1 { font-size: 1rem; }
+    .page-header a { font-size: .75rem; }
+    .review-layout { display: block; }
+    aside { margin-bottom: 8px; }
+    #reviewCases { max-height: 40svh; }
+    main { height: calc(100dvh - 120px); }
+    #selectedCase { font-size: .9rem; }
+    #result { max-height: 54px; }
+    .controls-help { font-size: .7rem; }
+    .play-checks summary { padding: 6px; }
+    body.boss-review main { height: auto; }
+    body.boss-review #game { flex: none; height: clamp(440px, 80svh, 700px); }
+    body.records-review main { height: auto; }
+    body.records-review #game { flex: none; height: clamp(440px, 82svh, 700px); }
+}

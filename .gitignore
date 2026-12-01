@@ -1,0 +1,10 @@
+/dist/
+/.dist-*/
+**/__pycache__/
+*.py[cod]
+/kanvas.json.codex/
+/.claude/
+/docs/*-validation.json
+/docs/*-browser.json
+/docs/AR-15-after.json
+/docs/AR-15-desktop-repeat.json

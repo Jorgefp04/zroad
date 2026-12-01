@@ -15,64 +15,56 @@
             width: 100vw;
             height: 100vh;
             height: 100dvh;
+            position: relative;
             touch-action: none;
         }
-        #records {
-            position: fixed;
-            left: 50%;
-            transform: translateX(-50%);
-            z-index: 100;
-            width: min(82vw, 340px);
-            box-sizing: border-box;
-            padding: 10px 14px;
-            border: 1px solid #619c98;
-            border-radius: 10px;
-            background: #10242de9;
-            color: #e5f2f5;
-            font: 14px/1.35 system-ui, sans-serif;
-            text-align: center;
-        }
-        #records[hidden], #records-form[hidden] { display: none; }
-        #records[data-mode="menu"] { top: 2vh; }
-        #records[data-mode="finished"] {
-            top: 50%;
-            transform: translate(-50%, -50%);
-            width: min(90vw, 380px);
-            max-height: 90dvh;
-            overflow-y: auto;
-            padding: 20px;
-            border: 2px solid #81f0da;
-            box-shadow: 0 0 0 100vmax #0009, 0 12px 35px #000a;
-        }
-        #records h2 { margin: 0 0 5px; font-size: 17px; }
-        #records-score[hidden], #records-retry[hidden], #records-replay[hidden] { display: none; }
-        #records-score { margin: 4px 0 10px; font-weight: 700; }
-        #records-list { margin: 0; padding: 0; list-style: none; }
-        #records-status { margin: 4px 0 0; }
-        #records-form { display: flex; gap: 6px; justify-content: center; margin-top: 7px; }
-        #records-name { width: 120px; min-width: 0; font: inherit; }
-        #records button { font: inherit; }
         #game canvas { display: block; }
     </style>
+    <link rel="stylesheet" href="src/records.css">
 </head>
 <body>
-    <main id="game"></main>
+    <main id="game">
     <section id="records" data-mode="menu" aria-label="Récords mundiales" hidden>
-        <h2>Top 5 mundial</h2>
-        <p id="records-score" hidden></p>
+        <h2 id="records-title">Top 5 mundial</h2>
+        <div id="records-summary" hidden>
+            <p id="records-score"></p>
+            <p id="records-wave"></p>
+            <p id="records-best"></p>
+            <p id="records-stats"></p>
+            <p id="records-difference"></p>
+        </div>
+        <h3 id="records-ranking-title">Top 5 mundial</h3>
         <ol id="records-list"></ol>
         <p id="records-status" role="status"></p>
         <button id="records-retry" type="button" hidden>Reintentar ranking</button>
         <form id="records-form" hidden>
-            <label for="records-name">Nombre</label>
-            <input id="records-name" name="name" maxlength="40" autocomplete="nickname" required>
-            <button type="submit">Guardar</button>
+            <label for="records-name">Nombre para el top 5</label>
+            <div class="records-form-fields">
+                <input id="records-name" name="name" maxlength="40" autocomplete="nickname" placeholder="TU NOMBRE" required>
+                <button type="submit">GUARDAR MARCA</button>
+            </div>
         </form>
         <button id="records-replay" type="button" hidden>Jugar otra vez</button>
     </section>
+    </main>
     <script src="lib/phaser.js"></script>
     <script src="src/match-state.js"></script>
     <script src="src/records.js"></script>
+    <script src="src/road-rules.js"></script>
+    <script src="src/formation-rules.js"></script>
+    <script src="src/wave-planner.js"></script>
+    <script src="src/traffic-rules.js"></script>
+    <script src="src/collision-rules.js"></script>
+    <script src="src/runtime/input-rules.js"></script>
+    <script src="src/ui/labels.js"></script>
+    <script src="src/runtime/visuals.js"></script>
+    <script src="src/runtime/terrain.js"></script>
+    <script src="src/runtime/formation.js"></script>
+    <script src="src/runtime/controls.js"></script>
+    <script src="src/ui/screens.js"></script>
+    <script src="src/runtime/audio.js"></script>
+    <script src="src/runtime/spawning.js"></script>
+    <script src="src/runtime/combat.js"></script>
     <script src="src/game.js"></script>
 </body>
 </html>

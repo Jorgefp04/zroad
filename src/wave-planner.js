@@ -1,0 +1,231 @@
+// Planificacion reproducible: estado, configuracion y semilla entran por parametro.
+(function (root) {
+const ENCOUNTER_CATALOG = [
+    { id: 'rest', pieces: [], cost: 0, early: 3, late: 2, needs: [], minWave: 1, space: 0, lead: 0 },
+    { id: 'gate', pieces: ['gate'], cost: 1, early: 5, late: 2, needs: [], minWave: 2, space: 88, lead: 1200 },
+    { id: 'spikes', pieces: ['spikes'], cost: 2, early: 3, late: 2, needs: [], minWave: 3, space: 96, lead: 1600 },
+    { id: 'barrier', pieces: ['barricade'], cost: 2, early: 3, late: 2, needs: [], minWave: 4, space: 66, lead: 1400 },
+    { id: 'road', pieces: ['road'], cost: 2, early: 2, late: 2, needs: [], minWave: 6,
+        space: 208, lead: 2200, restWaves: 1, incompatible: ['spike_horde'] },
+    { id: 'aid', pieces: ['medkit'], cost: 1, early: 2, late: 2, needs: [], minWave: 3, space: 25, lead: 1200, restWaves: 2 },
+    { id: 'scout', pieces: ['scout'], cost: 1, early: 2, late: 2, needs: [], minWave: 3, space: 20, lead: 1200, restWaves: 2 },
+    { id: 'decoy', pieces: ['decoy'], cost: 2, early: 2, late: 3, needs: [], minWave: 7, space: 32, lead: 1800, restWaves: 1 },
+    // JG-88: { id: 'spike_horde', pieces: ['spikes'], cost: 3, early: 0, late: 5, needs: ['spikes'], minWave: 7,
+    //     space: 96, lead: 2200, horde: true, incompatible: ['road'] },
+    { id: 'log_barrel', pieces: ['barricade'], cost: 4, early: 0, late: 4, needs: ['barricade'], minWave: 8, space: 120, lead: 2200, barrel: true },
+    // JG-88: { id: 'horde_reward', pieces: ['gate'], cost: 3, early: 0, late: 5, needs: ['gate'], minWave: 8,
+    //     space: 88, lead: 2200, horde: true }
+].map(card => ({ incompatible: [], restWaves: 0, ...card }));
+
+function encounterRandom(match) {
+    let state = match.encounterRandomState;
+    state ^= state << 13; state ^= state >>> 17; state ^= state << 5;
+    match.encounterRandomState = state >>> 0;
+    return match.encounterRandomState / 0x100000000;
+}
+
+function encounterChoice(match, items, weight) {
+    let roll = encounterRandom(match) * items.reduce((sum, item) => sum + weight(item), 0);
+    return items.find(item => (roll -= weight(item)) < 0) ?? items.at(-1);
+}
+
+function pickPowerupType(roll, settings) {
+    if (roll < settings.POWERUP_DAMAGE_CHANCE) return settings.PICKUP_TYPES.DAMAGE;
+    if (roll < settings.POWERUP_DAMAGE_CHANCE + settings.POWERUP_SPEED_CHANCE)
+        return settings.PICKUP_TYPES.SPEED;
+    return settings.PICKUP_TYPES.RAPID_FIRE;
+}
+
+function isBossWave(wave, interval) {
+    return wave >= interval && wave % interval === 0;
+}
+
+function planWaveObjects(match, settings, carry = []) {
+    const { WAVE_OBJECT_MIN_DURATION_MS, ENCOUNTER_THREAT_RAMP_WAVES, SPIKE_FIRST_WAVE, ENCOUNTER_THREAT_START, ENCOUNTER_THREAT_MAX,
+        ENCOUNTER_WINDOW_MS, GAME_WIDTH, STARTING_LIVES, ENCOUNTER_AID_REST_WAVES, ZOMBIE_SPAWN_LANES,
+        ENCOUNTER_RETRY_LIMIT_MS, GATE_WIDTHS, SPIKE_WIDTHS, ROAD_DAMAGE_CELL_WIDTH, ROAD_DAMAGE_MAX_ROWS,
+        ROAD_OBSTACLE_ORDER, ROAD_SECTION_KINDS, SUPPLY_ENTRY_DURATION_FRACTION, SUPPLY_ENTRY_MIN_MS, SUPPLY_ENTRY_SPREAD_MS,
+        FAST_FIRST_WAVE, TOUGH_FIRST_WAVE, BOSS_WAVE, PICKUP_TYPES, POWERUP_DAMAGE_CHANCE, POWERUP_SPEED_CHANCE } = settings;
+    const wave = match.currentWave;
+    const duration = Math.max(WAVE_OBJECT_MIN_DURATION_MS,
+        match.zombiesPerWave * match.spawnInterval);
+    // JG-88: antes se estimaba con Math.min(match.spawnInterval, HORDE_MEMBER_INTERVAL).
+    const progress = Math.min(1, (wave - 1) / ENCOUNTER_THREAT_RAMP_WAVES);
+    // El crecimiento de salud, velocidad y cantidad ya consume parte del presupuesto.
+    const pressure = Math.min(4, (wave - 1) * 0.08 + Math.max(0, match.zombiesSpeed - 2));
+    const earlyRamp = wave >= 6 ? Math.min(2, (wave - 5) * 0.35) : 0;
+    let budget = Math.max(wave >= SPIKE_FIRST_WAVE ? 2 : 1,
+        duration / 60000 * (ENCOUNTER_THREAT_START + Math.sqrt(progress) *
+        (ENCOUNTER_THREAT_MAX - ENCOUNTER_THREAT_START)) - pressure + earlyRamp);
+    match.waveObjects = carry;
+    budget -= carry.filter(event => !event.done).reduce((sum, event) => sum + event.cost, 0);
+    match.waveNovelty = null;
+    match.concentratedLane = null;
+    match.zombiePlan = [];
+    match.plannedWave = wave;
+    if (isBossWave(wave, BOSS_WAVE)) {
+        const styles = ['brute'];
+        if (wave >= 10) styles.push('weaver');
+        if (wave >= 15) styles.push('spitter');
+        match.zombiePlan = Array.from({ length: match.zombiesPerWave }, (_, index) => ({
+            type: 'boss', laneIndex: index, continues: false,
+            style: wave === BOSS_WAVE ? 'brute' : styles[Math.floor(encounterRandom(match) * styles.length)],
+            direction: wave === BOSS_WAVE ? 1 : encounterRandom(match) < 0.5 ? -1 : 1
+        }));
+        return;
+    }
+    // Tres ventanas iniciales, y más oportunidades espaciadas en las oleadas largas.
+    const windows = Math.max(3, Math.floor(duration / ENCOUNTER_WINDOW_MS));
+    const occupied = new Set(carry.filter(event => !event.cancelled).map(event => event.type));
+    let previous = null;
+    for (let i = 0; i < windows; i++) {
+        const options = ENCOUNTER_CATALOG.filter(card => {
+            if (wave === 1) return card.id === 'rest';
+            if (wave < card.minWave || card.cost > budget ||
+                duration / windows < card.lead || card.space > GAME_WIDTH / 2) return false;
+            if (card.restWaves &&
+                wave - (match.encounterLastSeen[card.id] ?? -100) <= card.restWaves) return false;
+            if (match.waveObjects.some(event => card.incompatible.includes(event.card) ||
+                (ENCOUNTER_CATALOG.find(other => other.id === event.card)?.incompatible ?? [])
+                    .includes(card.id))) return false;
+            if (card.pieces.some(piece => occupied.has(piece) &&
+                ['upgrade', 'road', 'medkit', 'scout', 'decoy'].includes(piece))) return false;
+            if (card.id === 'aid' && (occupied.has('scout') || match.lives >= STARTING_LIVES ||
+                wave - match.lastAidWave <= ENCOUNTER_AID_REST_WAVES)) return false;
+            if (card.id === 'scout' && (occupied.has('medkit') ||
+                wave - match.lastAidWave <= ENCOUNTER_AID_REST_WAVES)) return false;
+            if (card.needs.some(piece => (match.encounterExposure[piece] ?? 0) < 2)) return false;
+            const unknown = card.pieces.filter(piece => !match.encounterExposure[piece]);
+            return !unknown.length || (unknown.length === 1 && !match.waveNovelty &&
+                i <= 1 && card.pieces.length === 1);
+        });
+        if (!options.length) continue;
+        const card = encounterChoice(match, options, item => {
+            const repeated = match.encounterLastSeen[item.id] === wave - 1 ? 0.3
+                : match.waveObjects.some(event => event.card === item.id) ? 0.6 : 1;
+            const affinity = previous && item.id !== previous.id &&
+                item.pieces.length && previous.pieces.length ? 1.3 : 1;
+            const novelty = item.pieces.some(piece => !match.encounterExposure[piece])
+                ? 1 + Math.min(3, (wave - item.minWave) * 0.2) : 1;
+            const positive = ['aid', 'scout'].includes(item.id);
+            const magnetBonus = positive && match.bossUpgrades.magnet ? 1.15 : 1;
+            return ((1 - progress) * item.early + progress * item.late) * repeated * affinity *
+                novelty * magnetBonus;
+        });
+        if (!card.pieces.length) continue;
+        const lane = Math.floor(encounterRandom(match) * ZOMBIE_SPAWN_LANES);
+        const rewardLane = (lane + 2 + Math.floor(encounterRandom(match) * 2)) % ZOMBIE_SPAWN_LANES;
+        const layout = { pressureLane: lane, rewardLane, barrel: !!card.barrel };
+        const fraction = (i + 0.25 + encounterRandom(match) * 0.45) / windows;
+        for (const type of card.pieces) {
+            const event = { type, card: card.id, cost: card.cost,
+                progress: fraction, due: match.waveStartedAt + duration * fraction,
+                retryAt: 0, done: false, lane: type === 'spikes' || type === 'decoy' ? lane : rewardLane,
+                layout, expires: match.waveStartedAt + duration * fraction + ENCOUNTER_RETRY_LIMIT_MS,
+                offeredWave: wave };
+            if (type === 'gate') event.gateWidth = GATE_WIDTHS[Math.floor(encounterRandom(match) * GATE_WIDTHS.length)];
+            if (type === 'spikes') event.spikeSize = {
+                columns: SPIKE_WIDTHS[Math.floor(encounterRandom(match) * SPIKE_WIDTHS.length)] / ROAD_DAMAGE_CELL_WIDTH,
+                rows: 1 + Math.floor(encounterRandom(match) * Math.min(ROAD_DAMAGE_MAX_ROWS, 1 + Math.floor(wave / 10)))
+            };
+            if (type === 'barricade') event.obstacleKind = card.barrel ? 'log'
+                : ROAD_OBSTACLE_ORDER[Math.floor(encounterRandom(match) * ROAD_OBSTACLE_ORDER.length)];
+            if (type === 'road') event.roadKind = ROAD_SECTION_KINDS[
+                Math.floor(encounterRandom(match) * ROAD_SECTION_KINDS.length)];
+            match.waveObjects.push(event);
+            occupied.add(type);
+            if (!match.encounterExposure[type]) match.waveNovelty = type;
+        }
+        // JG-88: if (card.horde) match.concentratedLane = lane;
+        budget -= card.cost;
+        previous = card;
+    }
+    const randomState = match.encounterRandomState;
+    // Oferta adicional: independiente del presupuesto y de otras recompensas.
+    const lanes = Array.from({ length: ZOMBIE_SPAWN_LANES }, (_, lane) => lane)
+        .filter(lane => lane !== match.concentratedLane);
+    const supply = {
+        type: 'supply', card: 'supply', cost: 0, guaranteed: true,
+        lane: lanes[Math.floor(encounterRandom(match) * lanes.length)],
+        pickupType: pickPowerupType(encounterRandom(match), settings),
+        due: match.waveStartedAt + Math.min(duration * SUPPLY_ENTRY_DURATION_FRACTION,
+            SUPPLY_ENTRY_MIN_MS + encounterRandom(match) * SUPPLY_ENTRY_SPREAD_MS),
+        progress: Infinity, retryAt: 0, done: false, offeredWave: wave
+    };
+    match.waveObjects.unshift(supply);
+    if (match.bossUpgrades.magnet && encounterRandom(match) < 0.15) {
+        match.waveObjects.push({ ...supply,
+            lane: lanes[(lanes.indexOf(supply.lane) + 1) % lanes.length],
+            pickupType: pickPowerupType(encounterRandom(match), settings),
+            due: Math.max(supply.due + 2000, match.waveStartedAt + duration * 0.55),
+            retryAt: 0, done: false, seen: false });
+    }
+    match.encounterRandomState = randomState;
+    for (let index = 0; index < match.zombiesPerWave; index++) {
+        // JG-88: const groupSize = 1 + Math.floor(encounterRandom(match) * getHordeSize());
+        const variants = [{ type: 'normal', weight: 8 },
+            { type: 'fast', weight: wave >= FAST_FIRST_WAVE ? 1 + progress * 4 : 0 },
+            { type: 'tough', weight: wave >= TOUGH_FIRST_WAVE ? 1 + progress * 3 : 0 }]
+            .filter(option => option.weight > 0 && (option.type === 'normal' ||
+                match.encounterExposure[option.type] || !match.waveNovelty));
+        const type = encounterChoice(match, variants, option => option.weight).type;
+        if (type !== 'normal' && !match.encounterExposure[type]) match.waveNovelty = type;
+        // JG-88: const paired = wave >= PAIRED_ZOMBIE_FIRST_WAVE && encounterRandom(match) < progress * 0.6;
+        // for (let member = 0; member < groupSize && index < match.zombiesPerWave; member++, index++)
+        //     match.zombiePlan.push({ type, laneIndex: groupIndex * 2,
+        //         continues: member + 1 < groupSize && index + 1 < match.zombiesPerWave, paired });
+        match.zombiePlan.push({ type, laneIndex: Math.floor(encounterRandom(match) * ZOMBIE_SPAWN_LANES),
+            continues: false, paired: false });
+    }
+}
+
+// El plan decide cuando toca intentar una entrada; la escena comprueba el trafico.
+function isEventDue(event, match, time, rewardDelay) {
+    if (time < event.due && match.zombiesSpawned / match.zombiesPerWave < event.progress)
+        return false;
+    if (event.afterBarrier) {
+        const barrier = match.waveObjects.find(candidate => candidate.type === 'barricade');
+        if (!barrier.done || time < barrier.enteredAt + rewardDelay) return false;
+    }
+    return true;
+}
+
+function recordEncounterSeen(match, event) {
+    match.encounterExposure[event.type] = (match.encounterExposure[event.type] ?? 0) + 1;
+    match.encounterLastSeen[event.card] = match.currentWave;
+    if (event.type === 'medkit' || event.type === 'scout') match.lastAidWave = match.currentWave;
+}
+
+function prepareCarriedEncounters(match, bossWave, time, warningLead) {
+    const carry = match.waveObjects.filter(event => !event.guaranteed && !event.cancelled &&
+        (!event.done || !event.seen));
+    if (bossWave) {
+        match.deferredEncounters.push(...carry.filter(event => !event.done));
+        return [];
+    }
+    if (match.deferredEncounters.length) {
+        const lead = time + warningLead;
+        for (const event of match.deferredEncounters) {
+            const shift = Math.max(0, lead - event.due);
+            event.due += shift;
+            event.expires += shift;
+        }
+        carry.push(...match.deferredEncounters);
+        match.deferredEncounters = [];
+    }
+    const lead = time + warningLead;
+    for (const event of carry) {
+        if (event.done) continue;
+        const shift = Math.max(0, lead - event.due);
+        event.due += shift;
+        event.expires += shift;
+        event.retryAt = 0;
+    }
+    return carry;
+}
+
+const rules = { ENCOUNTER_CATALOG, encounterRandom, encounterChoice, pickPowerupType,
+    planWaveObjects, isEventDue, recordEncounterSeen, prepareCarriedEncounters };
+if (typeof module === 'object' && module.exports) module.exports = rules;
+else root.ZDWavePlanner = rules;
+})(globalThis);

@@ -1,0 +1,63 @@
+<!doctype html><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>ES-01 Phaser</title>
+<p id="result">PENDING</p>
+<div id="game" style="width: 100%; height: 85vh"></div>
+<script>
+const result = document.getElementById('result');
+window.addEventListener('error', e => result.textContent = 'FAIL: ' + e.message);
+</script>
+<script src="../lib/phaser.js"></script><script src="../src/match-state.js"></script>
+<script src="../src/road-rules.js"></script>
+<script src="../src/formation-rules.js"></script>
+<script src="../src/wave-planner.js"></script>
+<script src="../src/traffic-rules.js"></script>
+<script src="../src/collision-rules.js"></script>
+<script src="../src/runtime/input-rules.js"></script>
+<script src="../src/ui/labels.js"></script>
+<script src="../src/runtime/visuals.js"></script>
+<script src="../src/runtime/terrain.js"></script>
+<script src="../src/runtime/formation.js"></script>
+<script src="../src/runtime/controls.js"></script>
+<script src="../src/ui/screens.js"></script>
+<script src="../src/runtime/audio.js"></script>
+<script src="../src/runtime/spawning.js"></script>
+<script src="../src/runtime/combat.js"></script>
+<script src="../src/game.js"></script>
+<script>
+const startupTimeout = setTimeout(() => {
+    clearInterval(poll);
+    if (result.textContent === 'PENDING') result.textContent = 'FAIL: Phaser scene did not start.';
+}, 5000);
+const poll = setInterval(() => {
+    if (typeof menuOverlay === 'undefined' || !menuOverlay) return;
+    clearInterval(poll);
+    clearTimeout(startupTimeout);
+    const scene = game.scene.scenes[0];
+    scene.input.keyboard.emit('keydown-ENTER');
+    match.soldierLimit = MAX_SOLDIERS;
+    match.numSoldiers = MAX_SOLDIERS;
+    updateSoldiersFormation.call(scene);
+    const soldiers = [...players.children.entries];
+    let remaining = 3;
+    function placeDoor() {
+        if (!soldierPowerups[0]) spawnSoldierPowerup.call(scene);
+        soldierPowerups[0].value = 7;
+        const gate = soldierPowerups[0];
+        gate.circle.setPosition(soldiers[0].x,
+            soldiers[0].y - soldiers[0].height / 2 - gate.circle.height / 2 - 1);
+    }
+    placeDoor();
+    scene.events.on('postupdate', function verify() {
+        // Phaser puede emitir postupdate antes de que haya transcurrido un paso fijo.
+        if (soldierPowerups[0] && !soldierPowerups[0].passedFront) return;
+        if (soldierPowerups[0] || match.gameOver || match.numSoldiers !== MAX_SOLDIERS ||
+            soldiers.some((s, i) => s !== players.children.entries[i] || !s.active)) {
+            scene.events.off('postupdate', verify);
+            throw new Error('Door collection or formation check failed');
+        }
+        if (--remaining) return placeDoor();
+        scene.events.off('postupdate', verify);
+        result.textContent = 'PASS: Phaser ' + Phaser.VERSION + ', three positive doors, same ' + MAX_SOLDIERS + ' soldiers.';
+    });
+}, 20);
+</script>

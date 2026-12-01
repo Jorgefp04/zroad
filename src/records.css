@@ -1,0 +1,59 @@
+/* Data mirror for accessibility and testing. The table itself is drawn in Phaser. */
+#records {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+#records[hidden], #records-form[hidden] { display: none !important; }
+#records button { display: none !important; }
+#records-form {
+    position: absolute;
+    z-index: 110;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    box-sizing: border-box;
+    padding: 0;
+    margin: 0;
+    border: 0;
+    background: transparent;
+    color: #e5f2f5;
+    font: 16px Courier, monospace;
+    touch-action: manipulation;
+}
+#records-form label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+#records-form .records-form-fields { display: flex; gap: 8px; width: 100%; }
+#records-name {
+    box-sizing: border-box;
+    flex: 1;
+    min-width: 0;
+    min-height: 46px;
+    padding: 9px 5px;
+    border: 0;
+    border-bottom: 2px solid #81f0da;
+    border-radius: 0;
+    background: transparent;
+    color: #e5f2f5;
+    font: 16px Courier, monospace;
+    text-align: center;
+}
+#records-name::placeholder { color: #b9e2e7; opacity: 1; }
+#records-form button {
+    box-sizing: border-box;
+    min-width: 130px;
+    min-height: 46px;
+    padding: 8px;
+    border: 0;
+    border-radius: 0;
+    background: #253e50;
+    color: #fff;
+    font: 14px Courier, monospace;
+    white-space: nowrap;
+    cursor: pointer;
+}
+#records-form button:disabled { opacity: .6; }
+#records-form :focus-visible { outline: 3px solid #ffdc83; outline-offset: 3px; }

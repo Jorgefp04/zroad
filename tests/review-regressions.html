@@ -1,0 +1,452 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pruebas de Zombie Defense</title>
+<link rel="stylesheet" href="review-menu.css">
+<link rel="stylesheet" href="../src/records.css">
+<body>
+<header class="page-header"><h1>Pruebas de Zombie Defense</h1><a href="../index.html">Abrir juego completo</a></header>
+<div class="review-layout">
+<aside>
+<details id="caseBrowser" open>
+<summary>Elegir prueba <span id="caseCount"></span></summary>
+<nav aria-label="Casos de prueba">
+    <label for="caseSearch">Buscar por ID o descripción</label>
+    <input id="caseSearch" type="search" placeholder="Ej.: JG-68, puerta, botiquín" aria-controls="reviewCases">
+    <label for="caseGroup">Grupo</label>
+    <select id="caseGroup" aria-controls="reviewCases">
+        <option value="">Todos los grupos</option>
+        <option value="JG">Jugabilidad</option><option value="PO">Pulido opcional</option>
+        <option value="ES">Estabilidad</option><option value="AR">Arquitectura</option>
+        <option value="other">Otros casos</option>
+    </select>
+    <button id="clearFilters" type="button">Limpiar filtros</button>
+    <p id="filterStatus" role="status"></p>
+    <p>De la prueba más reciente a la más antigua. Las fechas indican la última actualización
+        registrada en Kanvas, en horario de Madrid.</p>
+    <ol id="reviewCases">
+        <li>JG-95, primeras siete: <a href="?seed=95&amp;stage=advanced&amp;wave=15&amp;effect=piercing#JG-95">piercing</a> · <a href="?seed=95&amp;stage=advanced&amp;wave=15&amp;effect=cold#JG-95">cold</a> · <a href="?seed=95&amp;stage=advanced&amp;wave=15&amp;effect=reinforcement#JG-95">reinforcement</a> · <a href="?seed=95&amp;stage=advanced&amp;wave=15&amp;effect=caliber#JG-95">caliber</a> · <a href="?seed=95&amp;stage=advanced&amp;wave=15&amp;effect=poison#JG-95">poison</a> · <a href="?seed=95&amp;stage=advanced&amp;wave=15&amp;effect=shoulder#JG-95">shoulder</a> · <a href="?seed=95&amp;stage=advanced&amp;wave=15&amp;effect=escort#JG-95">escort</a>. Repite con la misma semilla y elige una de las dos recompensas.</li>
+        <li>JG-95, ocho siguientes: <a href="?seed=95&amp;stage=advanced&amp;wave=25&amp;effect=adrenaline#JG-95">adrenaline</a> · <a href="?seed=2&amp;stage=advanced&amp;wave=25&amp;effect=magnet#JG-95">magnet</a> · <a href="?seed=95&amp;stage=advanced&amp;wave=25&amp;effect=reserve#JG-95">reserve</a> · <a href="?seed=95&amp;stage=advanced&amp;wave=25&amp;effect=shockwave#JG-95">shockwave</a> · <a href="?seed=95&amp;stage=advanced&amp;wave=25&amp;effect=ricochet#JG-95">ricochet</a> · <a href="?seed=95&amp;stage=advanced&amp;wave=25&amp;effect=opening#JG-95">opening</a> · <a href="?seed=95&amp;stage=advanced&amp;wave=25&amp;effect=recruit#JG-95">recruit</a> · <a href="?seed=95&amp;stage=advanced&amp;wave=25&amp;effect=shield#JG-95">shield</a>. Repite con la misma semilla y elige una de las dos recompensas.</li>
+        <li><time datetime="2026-11-30T22:51:31Z">30/11/2026 23:51:31</time> · <a href="?score=120#PO-37">PO-37: ranking en el menú de reinicio</a>. Juega, abre el final, consulta clasificación y reinicia; prueba también con teclado móvil.</li>
+        <li>JG-94 · <a href="?seed=94&amp;stage=advanced&amp;wave=5#JG-94">Primer jefe</a> · <a href="?seed=94&amp;stage=advanced&amp;wave=15#JG-94">Dos jefes</a> · <a href="?seed=94&amp;stage=advanced&amp;wave=25#JG-94">Tres jefes</a>. Dispara, elige una mejora con toque o 1/2, continúa y repite.</li>
+        <li>JG-86 ampliado: <a href="?seed=86&amp;side=left&amp;obstacle=rail#JG-86">Guardarraíl izquierdo</a> · <a href="?seed=86&amp;side=right&amp;obstacle=rail#JG-86">Guardarraíl derecho</a> · <a href="?seed=86&amp;side=left&amp;obstacle=gate#JG-86">Puerta izquierda</a> · <a href="?seed=86&amp;side=right&amp;obstacle=gate#JG-86">Puerta derecha</a>. También puedes cambiar el obstáculo dentro de la prueba.</li>
+        <li><time datetime="2026-11-30T22:07:30Z">30/11/2026 23:07:30</time> · JG-93 · <a href="?soldiers=4#JG-93">4 soldados</a> · <a href="?soldiers=8#JG-93">8 soldados</a> · <a href="?soldiers=16#JG-93">16 soldados</a> · <a href="?soldiers=24#JG-93">24 soldados</a>. Flechas verticales o deslizamiento; arrastre horizontal, pausa y repetir.</li>
+        <li><time datetime="2026-11-30T18:13:56Z">30/11/2026 19:13:56</time> · <a href="?seed=87&amp;wave=12#JG-87">JG-87 · Caja única de munición con mejora oculta</a> · <a href="?seed=87&amp;wave=49#JG-87">Ronda larga</a>. Dispara, revela, recoge o esquiva; pausa y repite.</li>
+        <li><time datetime="2026-11-30T18:13:56Z">30/11/2026 19:13:56</time> · JG-77 · <a href="?seed=60&amp;stage=advanced&amp;wave=7#JG-77">Aprender el señuelo</a> · <a href="?seed=5&amp;stage=advanced&amp;wave=12#JG-77">Señuelo y suministros</a>. Dispara al círculo naranja, observa hacia qué carril van los zombis, dispara a la caja, recoge la mejora y repite.</li>
+        <li><time datetime="2026-11-30T18:04:17Z">30/11/2026 19:04:17</time> · JG-99 · <a href="?seed=86&amp;side=left#JG-99">Disparos en túnel izquierdo</a> · <a href="?seed=86&amp;side=right#JG-99">Túnel derecho</a>. Apunta a cada pared y al carril abierto, pausa y repite.</li>
+        <li><time datetime="2026-11-30T17:11:16Z">30/11/2026 18:11:16</time> · JG-89 · <a href="?seed=76&amp;stage=advanced&amp;wave=5#JG-89">Capacidad 4 → 6</a> · <a href="?seed=76&amp;stage=advanced&amp;wave=15#JG-89">Dos jefes</a> · <a href="?seed=77&amp;stage=advanced&amp;wave=25&amp;limit=22#JG-89">22 → 24</a> · <a href="?seed=77&amp;stage=advanced&amp;wave=25&amp;limit=24#JG-89">Tope 24</a>. Derrota la ronda completa; apunta, pausa y repite.</li>
+        <li><time datetime="2026-11-30T17:06:53Z">30/11/2026 18:06:53</time> · <a href="?seed=88&amp;stage=advanced&amp;wave=12#JG-88">JG-88 · Zombis individuales</a> · <a href="?seed=88&amp;stage=advanced&amp;wave=15#JG-88">Jefe sin horda</a>. Compara entradas, variantes y semilla; pausa y repite.</li>
+        <li><time datetime="2026-11-30T16:50:46Z">30/11/2026 17:50:46</time> · <a href="?seed=86&amp;side=left#JG-86">JG-86 · Túnel a la izquierda</a> · <a href="?seed=86&amp;side=right#JG-86">Túnel a la derecha</a>. Apunta a las entradas visibles, compara el aviso, pausa y repite.</li>
+        <li><time datetime="2026-11-27T12:56:43Z">27/11/2026 13:56:43</time> · <a href="#PO-36">PO-36 · Arrastre hasta el borde inferior</a>. Baja fuera de la carretera, mueve a ambos lados, suelta y repite.</li>
+        <li><time datetime="2026-11-27T12:31:39Z">27/11/2026 13:31:39</time> · <a href="#JG-85">JG-85 · Conos y ruedas continuos</a>. Apunta o esquiva, observa la reposición, pausa y repite.</li>
+        <li><time datetime="2026-11-27T12:25:38Z">27/11/2026 13:25:38</time> · <a href="#JG-24">JG-24 · Aviso del jefe, pausa y vuelta al aviso normal</a></li>
+        <li><time datetime="2026-11-27T12:23:42Z">27/11/2026 13:23:42</time> · PO-35 / JG-28 · <a href="#JG-28">Aviso del jefe durante 2 segundos</a>. Muévete durante el aviso, pausa, observa la entrada y patrulla del jefe y repite.</li>
+        <li><time datetime="2026-11-27T12:18:20Z">27/11/2026 13:18:20</time> · JG-78 · <a href="#JG-78">Puente temporal activado con disparos</a>. Abre, cruza, abandona el carril antes del cierre y repite; teclado o arrastre.</li>
+        <li><time datetime="2026-11-27T12:10:10Z">27/11/2026 13:10:10</time> · <a href="../index.html">PO-34 · Sonido activado y ajustes en inicio/pausa</a>. Comprueba Motion y FX en START, juega y pulsa Esc: se muestran otra vez y se ocultan al continuar. M alterna el sonido.</li>
+        <li><time datetime="2026-11-26T20:07:34Z">26/11/2026 21:07:34</time> · JG-76 · <a href="?seed=76&amp;stage=advanced&amp;wave=5#JG-76">Primer jefe</a> · <a href="?seed=76&amp;stage=advanced&amp;wave=15#JG-76">Dos jefes</a> · <a href="?seed=77&amp;stage=advanced&amp;wave=25#JG-76">Tres jefes</a>. Mueve la formación, esquiva los disparos y repite la semilla.</li>
+        <li><time datetime="2026-11-26T19:28:25Z">26/11/2026 20:28:25</time> · JG-81 · <a href="?seed=48&amp;stage=advanced&amp;wave=3#JG-81">Pinchos desde la 3</a> · <a href="?seed=51&amp;stage=advanced&amp;wave=4#JG-81">Barricadas desde la 4</a> · <a href="?seed=54&amp;stage=advanced&amp;wave=6#JG-81">Carretera desde la 6 y transición rápida</a>. Juega, pulsa «Terminar pronto esta oleada» y comprueba que sigue pendiente.</li>
+        <li><time datetime="2026-11-26T16:33:55Z">26/11/2026 17:33:55</time> · JG-79 · <a href="?seed=1&amp;stage=advanced&amp;wave=74#JG-79">Semilla 1, oleada 74</a> · <a href="?seed=2&amp;stage=advanced&amp;wave=99#JG-79">Semilla 2, oleada 99</a>. Juega, repite y compara cantidad y variantes.</li>
+        <li><time datetime="2026-11-26T12:58:03Z">26/11/2026 13:58:03</time> · <a href="#JG-73">JG-73 · Balas rápidas con la misma cadencia</a></li>
+        <li><time datetime="2026-11-26T12:52:17Z">26/11/2026 13:52:17</time> · JG-75 · Apariciones y refuerzos junto al terreno: <a href="?section=cut#JG-75">carril cortado</a> · <a href="?section=tunnel#JG-75">túnel</a></li>
+        <li><time datetime="2026-11-26T12:49:17Z">26/11/2026 13:49:17</time> · JG-74 · <a href="?seed=7391#JG-74">Introducción</a> · <a href="?seed=1&amp;stage=advanced&amp;wave=32#JG-74">Horda tras pinchos</a> · <a href="?seed=3&amp;stage=advanced&amp;wave=32#JG-74">Tronco y barril</a> · <a href="?seed=2&amp;stage=advanced&amp;wave=32#JG-74">Horda y puerta lateral</a></li>
+        <li><time datetime="2026-11-26T12:29:56Z">26/11/2026 13:29:56</time> · PO-33 · Tramos jugables: <a href="?section=tunnel#PO-33">túnel</a>, <a href="?section=rail#PO-33">barandilla</a>, <a href="?section=cut#PO-33">carril cortado</a> y <a href="?section=damage#PO-33">asfalto dañado</a>. Esquiva, acopla filas y repite. &middot; Tama&ntilde;os: <a href="?section=damage&amp;columns=2&amp;rows=1#PO-33">2&times;1</a> <a href="?section=damage&amp;columns=2&amp;rows=2#PO-33">2&times;2</a> <a href="?section=damage&amp;columns=2&amp;rows=3#PO-33">2&times;3</a> <a href="?section=damage&amp;columns=2&amp;rows=4#PO-33">2&times;4</a> <a href="?section=damage&amp;columns=2&amp;rows=5#PO-33">2&times;5</a> <a href="?section=damage&amp;columns=3&amp;rows=1#PO-33">3&times;1</a> <a href="?section=damage&amp;columns=3&amp;rows=2#PO-33">3&times;2</a> <a href="?section=damage&amp;columns=3&amp;rows=3#PO-33">3&times;3</a> <a href="?section=damage&amp;columns=3&amp;rows=4#PO-33">3&times;4</a> <a href="?section=damage&amp;columns=3&amp;rows=5#PO-33">3&times;5</a> <a href="?section=damage&amp;columns=4&amp;rows=1#PO-33">4&times;1</a> <a href="?section=damage&amp;columns=4&amp;rows=2#PO-33">4&times;2</a> <a href="?section=damage&amp;columns=4&amp;rows=3#PO-33">4&times;3</a> <a href="?section=damage&amp;columns=4&amp;rows=4#PO-33">4&times;4</a> <a href="?section=damage&amp;columns=4&amp;rows=5#PO-33">4&times;5</a></li>
+        <li><time datetime="2026-11-26T12:12:41Z">26/11/2026 13:12:41</time> ? <a href="#JG-69">JG-69 ? Romper un coche y recoger munici?n perforante temporal</a></li>
+        <li><time datetime="2026-11-26T11:43:13Z">26/11/2026 12:43:13</time> · PO-32 · Texturas de obstáculos: <a href="?obstacle=cone#PO-32">cono</a>, <a href="?obstacle=tire#PO-32">rueda</a>, <a href="?obstacle=log#PO-32">tronco</a> y <a href="?obstacle=car#PO-32">coche</a>. Apunta, destruye o esquiva; Repetir reinicia el escenario.</li>
+        <li><time datetime="2026-11-26T11:19:32Z">26/11/2026 12:19:32</time> · <a href="#JG-68">JG-68 · Esperar y recoger el botiquín que entra desde arriba</a> · <a href="?wave=7#JG-68">Ronda concentrada 7</a></li>
+        <li><time datetime="2026-11-26T11:19:32Z">26/11/2026 12:19:32</time> · <a href="#JG-35">JG-35 · Botiquín y recuperación de vidas</a></li>
+        <li><time datetime="2026-11-26T11:19:32Z">26/11/2026 12:19:32</time> · <a href="#JG-37">JG-37 · Aviso del carril del botiquín</a></li>
+        <li><time datetime="2026-11-26T11:19:32Z">26/11/2026 12:19:32</time> · <a href="#JG-53">JG-53 · Ayudas en diez oleadas con una vida perdida</a></li>
+        <li><time datetime="2026-11-26T11:07:51Z">26/11/2026 12:07:51</time> · <a href="#JG-66">JG-66 · Detonar el barril para romper el tronco y liberar la cola</a></li>
+        <li><time datetime="2026-11-26T10:56:57Z">26/11/2026 11:56:57</time> · <a href="#PO-31">PO-31 · Avanzar caminando sobre la carretera y esquivar alambre</a></li>
+        <li><time datetime="2026-11-25T22:05:21Z">25/11/2026 23:05:21</time> · <a href="#JG-64">JG-64 · Puertas separadas y pinchos delante de la horda</a></li>
+        <li><time datetime="2026-11-25T21:31:29Z">25/11/2026 22:31:29</time> · <a href="#JG-65">JG-65 · Reparto de objetos durante la oleada</a></li>
+        <li><time datetime="2026-11-25T21:24:35Z">25/11/2026 22:24:35</time> · <a href="#JG-63">JG-63 · Desvanecimiento y cierre en la primera fila</a></li>
+        <li><time datetime="2026-11-25T21:24:35Z">25/11/2026 22:24:35</time> · <a href="#JG-59">JG-59 · Una puerta rectangular fina por oleada</a> (sustituye la elección de JG-05).</li>
+        <li><time datetime="2026-11-25T21:24:35Z">25/11/2026 22:24:35</time> · <a href="door-eight-soldiers.html">ES-01: tres puertas con la formación al máximo</a></li>
+        <li><time datetime="2026-11-25T20:27:51Z">25/11/2026 21:27:51</time> · <a href="frame-profile.html">AR-05 · Tiempo de fotograma en escenario denso</a></li>
+        <li><time datetime="2026-11-25T20:23:06Z">25/11/2026 21:23:06</time> · <a href="#JG-58">JG-58 · Velocidad gradual hasta la oleada 50</a></li>
+        <li><time datetime="2026-11-25T20:07:00Z">25/11/2026 21:07:00</time> · <a href="#JG-57">JG-57 · Desacople anclado con aceleración</a></li>
+        <li><time datetime="2026-11-25T20:06:59Z">25/11/2026 21:06:59</time> · <a href="#JG-50">JG-50 · Comparación visible y separación de la fila 4-4</a></li>
+        <li><time datetime="2026-11-24T22:42:42Z">24/11/2026 23:42:42</time> · <a href="#JG-55">JG-55 · Recolocación acelerada al mantener el borde</a></li>
+        <li><time datetime="2026-11-24T22:39:09Z">24/11/2026 23:39:09</time> · <a href="#JG-51">JG-51 · Rescatar al explorador</a></li>
+        <li><time datetime="2026-11-24T22:37:05Z">24/11/2026 23:37:05</time> · <a href="#JG-43">JG-43 · Ver la pareja de zombis y los objetos en los demás carriles</a></li>
+        <li><time datetime="2026-11-24T22:35:46Z">24/11/2026 23:35:46</time> · <a href="../index.html">PO-28 · Recordar el volumen de efectos</a>.
+            Elige 25 % con V, activa el sonido con M y recarga. Comprueba que el menú muestra 25 %.
+            Pulsa START y verifica que el HUD indica 25 % y el sonido está apagado.</li>
+        <li><time datetime="2026-11-24T22:30:42Z">24/11/2026 23:30:42</time> · JG-49 · Mantener la formación contra el borde.
+            Con 16 soldados, <a href="?count=16&amp;pace=fixed#JG-49">espera fija</a> o <a href="?count=16&amp;pace=progressive#JG-49">decreciente</a>.
+            Con 18, <a href="?count=18&amp;pace=fixed#JG-49">fija</a> o <a href="?count=18&amp;pace=progressive#JG-49">decreciente</a>.</li>
+        <li><time datetime="2026-11-24T22:23:00Z">24/11/2026 23:23:00</time> · <a href="#PO-21">PO-21 · Efectos anteriores de impacto, baja y recogida</a></li>
+        <li><time datetime="2026-11-24T21:01:08Z">24/11/2026 22:01:08</time> · <a href="#PO-24">PO-24 · Qué hace cada modo de movimiento</a></li>
+        <li><time datetime="2026-11-24T21:00:32Z">24/11/2026 22:00:32</time> · <a href="#PO-23">PO-23 · Volumen de efectos en el menú inicial</a></li>
+        <li><time datetime="2026-11-24T20:49:10Z">24/11/2026 21:49:10</time> · <a href="#JG-48">JG-48 · Abrir la formación al alejarse del borde</a></li>
+        <li><time datetime="2026-11-24T20:48:29Z">24/11/2026 21:48:29</time> · <a href="#PO-20">PO-20 · Carriles y límite inferior en una oleada densa</a></li>
+        <li><time datetime="2026-11-24T18:50:29Z">24/11/2026 19:50:29</time> · JG-40 · Esquivar pinchos con 16 y 24 soldados. <a href="?formation=compact#JG-40">Compacto</a>, <a href="?formation=balanced#JG-40">intermedio</a> y <a href="?formation=wide#JG-40">ancho</a>.</li>
+        <li><time datetime="2026-11-24T18:49:44Z">24/11/2026 19:49:44</time> · <a href="#PO-22">PO-22 · Vidas y oleada en el HUD móvil</a></li>
+        <li><time datetime="2026-11-24T18:48:29Z">24/11/2026 19:48:29</time> · <a href="#PO-16">PO-16 · Movimiento en el menú inicial</a></li>
+        <li><time datetime="2026-11-24T18:46:47Z">24/11/2026 19:46:47</time> · <a href="#PO-09">PO-09 · Volumen con la tecla V</a></li>
+        <li><time datetime="2026-11-24T18:45:25Z">24/11/2026 19:45:25</time> · <a href="#PO-19">PO-19 · Puertas, mejoras y obstáculos</a></li>
+        <li><time datetime="2026-11-24T18:44:44Z">24/11/2026 19:44:44</time> · <a href="#PO-18">PO-18 · Balas pequeñas con la misma colisión</a></li>
+        <li><time datetime="2026-11-24T18:43:13Z">24/11/2026 19:43:13</time> · <a href="#PO-17">PO-17 · Soldados y variantes de zombis</a></li>
+        <li><time datetime="2026-11-24T18:39:28Z">24/11/2026 19:39:28</time> · <a href="#JG-42">JG-42 · Recolocación progresiva en el borde</a></li>
+        <li><time datetime="2026-11-24T18:38:00Z">24/11/2026 19:38:00</time> · <a href="#JG-41">JG-41 · Más margen para conseguir el primer refuerzo</a></li>
+        <li><time datetime="2026-11-24T18:05:45Z">24/11/2026 19:05:45</time> · <a href="#JG-13">JG-13: medir una partida de balance</a></li>
+        <li><time datetime="2026-11-24T18:05:45Z">24/11/2026 19:05:45</time> · <a href="#JG-34">JG-34 · Demostración del primer refuerzo de puerta</a></li>
+        <li><time datetime="2026-11-24T18:05:44Z">24/11/2026 19:05:44</time> · <a href="#JG-23">JG-23 · Pista visual al recolocar la fila trasera</a></li>
+        <li><time datetime="2026-11-24T18:05:44Z">24/11/2026 19:05:44</time> · <a href="#JG-33">JG-33 · Respaldo de mejoras en las oleadas 2 a 4</a></li>
+        <li><time datetime="2026-11-24T18:05:44Z">24/11/2026 19:05:44</time> · <a href="#JG-36">JG-36 · Contorno en movimiento reducido</a></li>
+        <li><time datetime="2026-11-24T18:05:44Z">24/11/2026 19:05:44</time> · <a href="#JG-38">JG-38 · Frecuencia de potenciadores permanentes</a></li>
+        <li><time datetime="2026-11-24T18:05:43Z">24/11/2026 19:05:43</time> · JG-29 · Tercera fila y pinchos. <a href="?formation=compact#JG-29">Compacto</a>, <a href="?formation=balanced#JG-29">intermedio</a> y <a href="?formation=wide#JG-29">ancho</a>.</li>
+        <li><time datetime="2026-11-24T17:11:32Z">24/11/2026 18:11:32</time> · <a href="#JG-31">JG-31 · Perfil compacto con 16 y 24 soldados</a></li>
+        <li><time datetime="2026-11-24T17:11:32Z">24/11/2026 18:11:32</time> · JG-17: comparar 24 soldados con <a href="?formation=compact#JG-17">perfil compacto</a>,
+            <a href="?formation=balanced#JG-17">intermedio</a> o <a href="?formation=wide#JG-17">ancho</a>.</li>
+        <li><time datetime="2026-11-24T17:09:30Z">24/11/2026 18:09:30</time> · <a href="#PO-13">PO-13: Movimiento reducido según el sistema</a></li>
+        <li><time datetime="2026-11-24T17:09:30Z">24/11/2026 18:09:30</time> · <a href="#PO-14">PO-14: Volver al movimiento del sistema</a></li>
+        <li><time datetime="2026-11-24T17:09:30Z">24/11/2026 18:09:30</time> · <a href="#PO-15">PO-15 · Atajo R para el modo de movimiento</a></li>
+        <li><time datetime="2026-11-24T17:09:29Z">24/11/2026 18:09:29</time> · <a href="#PO-10">PO-10: resumen de partida</a></li>
+        <li><time datetime="2026-11-24T17:09:29Z">24/11/2026 18:09:29</time> · <a href="#PO-06">PO-06: arte y dimensiones de colisión</a></li>
+        <li><time datetime="2026-11-24T17:09:28Z">24/11/2026 18:09:28</time> · <a href="#HORDAS">Hordas: entradas y adelantamientos</a></li>
+        <li><time datetime="2026-11-24T17:09:28Z">24/11/2026 18:09:28</time> · <a href="#JG-30">JG-30 · Mantener el ratón en el borde para formar 2–2</a></li>
+        <li><time datetime="2026-11-24T17:09:28Z">24/11/2026 18:09:28</time> · <a href="#JG-32">JG-32 · Progresión de zombis en las primeras seis oleadas</a></li>
+        <li><time datetime="2026-11-24T16:33:50Z">24/11/2026 17:33:50</time> · <a href="#TRES-FILAS">Formación de hasta 24 soldados en tres filas</a></li>
+        <li><time datetime="2026-11-24T16:33:49Z">24/11/2026 17:33:49</time> · <a href="#JG-21">JG-21: Recolocación en los bordes</a></li>
+        <li><time datetime="2026-11-24T16:33:49Z">24/11/2026 17:33:49</time> · <a href="#JG-25">JG-25: Recolocación al mantener la flecha</a></li>
+        <li><time datetime="2026-11-24T16:20:32Z">24/11/2026 17:20:32</time> · <a href="#JG-09">JG-09: reclutamiento sin tope por puerta</a></li>
+        <li><time datetime="2026-11-24T16:15:12Z">24/11/2026 17:15:12</time> · <a href="#JG-08">JG-08: oleada con jefe</a></li>
+        <li><time datetime="2026-11-24T16:15:12Z">24/11/2026 17:15:12</time> · <a href="#JG-11">JG-11: apariciones por carriles</a></li>
+        <li><time datetime="2026-11-24T16:15:12Z">24/11/2026 17:15:12</time> · <a href="#JG-06">JG-06: variantes de zombis</a></li>
+        <li><time datetime="2026-11-24T16:15:12Z">24/11/2026 17:15:12</time> · <a href="#BARRICADAS">Barricadas: resistencia y bajas</a></li>
+        <li><time datetime="2026-11-24T16:03:17Z">24/11/2026 17:03:17</time> · <a href="#JG-22">JG-22: duración del aviso de entrada</a></li>
+        <li><time datetime="2026-11-23T22:56:51Z">23/11/2026 23:56:51</time> · <a href="#AR-04">AR-04: Colisiones por carril</a></li>
+        <li><time datetime="2026-11-23T22:56:51Z">23/11/2026 23:56:51</time> · <a href="#JG-20">JG-20: Aviso del carril de entrada</a></li>
+        <li><time datetime="2026-11-23T22:45:28Z">23/11/2026 23:45:28</time> · <a href="#JG-12">JG-12: bajas por pinchos y fin de partida</a></li>
+        <li><time datetime="2026-11-23T22:17:32Z">23/11/2026 23:17:32</time> · <a href="#PO-11">PO-11: movimiento reducido</a></li>
+        <li><time datetime="2026-11-23T22:17:32Z">23/11/2026 23:17:32</time> · <a href="#JG-15">JG-15: cobertura de filas escalonadas</a></li>
+        <li><time datetime="2026-11-23T22:17:31Z">23/11/2026 23:17:31</time> · <a href="#AR-03">AR-03: cadencia por soldado</a></li>
+        <li><time datetime="2026-11-23T22:17:31Z">23/11/2026 23:17:31</time> · <a href="#JG-18">JG-18: aviso de pinchos</a></li>
+        <li><time datetime="2026-11-23T22:17:31Z">23/11/2026 23:17:31</time> · <a href="#JG-19">JG-19: puertas sin cambio</a></li>
+        <li><time datetime="2026-11-23T22:17:30Z">23/11/2026 23:17:30</time> · <a href="#AR-02">AR-02: reloj fijo y pausa</a></li>
+        <li><time datetime="2026-11-23T21:54:02Z">23/11/2026 22:54:02</time> · <a href="#PO-08">PO-08: animaciones</a></li>
+        <li><time datetime="2026-11-23T21:54:02Z">23/11/2026 22:54:02</time> · <a href="#AR-01">AR-01: estado al reiniciar</a></li>
+        <li><time datetime="2026-11-23T21:54:01Z">23/11/2026 22:54:01</time> · <a href="#JG-16">JG-16: anchura de la formación</a></li>
+        <li><time datetime="2026-11-23T21:54:01Z">23/11/2026 22:54:01</time> · <a href="#PO-04">PO-04: volumen de efectos</a></li>
+        <li><time datetime="2026-11-23T21:54:01Z">23/11/2026 22:54:01</time> · <a href="#PO-07">PO-07: diferencia con el récord</a></li>
+        <li><time datetime="2026-11-23T18:46:39Z">23/11/2026 19:46:39</time> · <a href="#JG-14">JG-14: refuerzo efectivo de puertas</a></li>
+        <li><time datetime="2026-11-23T18:46:39Z">23/11/2026 19:46:39</time> · <a href="#PO-05">PO-05: progreso del récord</a></li>
+        <li><time datetime="2026-11-23T18:35:02Z">23/11/2026 19:35:02</time> · <a href="#PO-02">PO-02: guardar y mostrar el récord con almacenamiento de prueba</a></li>
+        <li><time datetime="2026-11-23T18:31:26Z">23/11/2026 19:31:26</time> · <a href="#JG-10">JG-10: tablero, límites y dos filas</a></li>
+        <li><time datetime="2026-11-23T18:16:46Z">23/11/2026 19:16:46</time> · <a href="#JG-04">JG-04: pausar y reanudar</a></li>
+        <li><time datetime="2026-11-23T18:04:23Z">23/11/2026 19:04:23</time> · <a href="#JG-01">JG-01: vidas y fugas</a></li>
+        <li><time datetime="2026-11-23T18:04:23Z">23/11/2026 19:04:23</time> · <a href="#ES-02">ES-02: impactos de una bala</a></li>
+        <li><time datetime="2026-11-23T18:04:23Z">23/11/2026 19:04:23</time> · <a href="#ES-03">ES-03: oleadas y reinicio</a></li>
+    </ol>
+</nav>
+</details>
+</aside>
+<main id="reviewStage">
+<h2 id="selectedCase">Selecciona una prueba en el catálogo</h2>
+<p class="controls-help">Flechas o arrastre para moverte · Disparo automático · Esc para pausar</p>
+<details class="play-checks">
+    <summary>Comprobaciones al jugar</summary>
+    <ol>
+        <li><time datetime="2026-11-26T11:43:13Z">26/11/2026 12:43:13</time> · PO-32 · Obstáculos de carretera:
+            <a href="?obstacle=car#PO-32">coche</a>, <a href="?obstacle=tire#PO-32">rueda</a>,
+            <a href="?obstacle=cone#PO-32">cono</a> y <a href="?obstacle=log#PO-32">tronco</a>.</li>
+        <li>En <a href="../index.html">el juego</a>, la primera puerta empieza en negativo. Apunta desde que aparece y
+            comprueba que cada impacto suma +1. Evita cruzarla si indica GAME OVER.</li>
+        <li>Estrecha la ventana o usa un móvil. Arrastra el grupo a ambos lados y comprueba que se
+            ve todo el tablero y que el movimiento sigue al dedo o al ratón.</li>
+        <li>Alterna Esc y el botón de pausa. Activa el sonido con M y comprueba que el disparo,
+            la baja de un zombi y la recogida de una mejora se oyen. Silencia con M.</li>
+        <li>Consigue una puntuación positiva, termina la partida y comprueba el récord.
+            Recarga la página desde la misma dirección y compruébalo en el menú inicial.</li>
+    </ol>
+</details>
+<pre id="result" aria-live="polite">Selecciona una prueba.</pre>
+<button id="replay" type="button" hidden>Repetir demostración</button>
+<form id="balanceOptions" hidden>
+    <label>Ruta <select id="balanceRoute">
+        <option value="all">Todas las puertas</option>
+        <option value="first">Solo la primera</option>
+        <option value="none">Sin refuerzos</option>
+    </select></label>
+    <label>Control <select id="balanceControl">
+        <option>Teclado</option><option>Arrastre</option>
+    </select></label>
+    <p>Elige la ruta y el control. Pulsa START y juega hasta el jefe o Game Over.
+       Recarga para medir la siguiente partida.</p>
+</form>
+<div id="game" aria-label="Escenario de prueba de Zombie Defense">
+    <section id="records" data-mode="menu" aria-label="Récords mundiales" hidden>
+            <h2 id="records-title">Top 5 mundial</h2>
+            <div id="records-summary" hidden>
+                <p id="records-score"></p><p id="records-wave"></p>
+                <p id="records-best"></p><p id="records-stats"></p>
+                <p id="records-difference"></p>
+            </div>
+            <h3 id="records-ranking-title">Top 5 mundial</h3>
+            <ol id="records-list"></ol>
+            <p id="records-status" role="status"></p>
+            <button id="records-retry" type="button" hidden>Reintentar ranking</button>
+            <form id="records-form" hidden>
+                <label for="records-name">Nombre para el top 5</label>
+                <div class="records-form-fields">
+                    <input id="records-name" name="name" maxlength="40" autocomplete="nickname" placeholder="TU NOMBRE" required>
+                    <button type="submit">GUARDAR MARCA</button>
+                </div>
+            </form>
+            <button id="records-replay" type="button" hidden>Jugar otra vez</button>
+    </section>
+</div>
+</main>
+</div>
+<script src="review-menu.js"></script>
+<script>
+const result = document.getElementById('result');
+const caseId = location.hash.slice(1).toUpperCase();
+if (caseId === 'JG-94' || caseId === 'JG-95') document.body.classList.add('boss-review');
+if (caseId === 'PO-37') document.body.classList.add('records-review');
+const reviewMotion = new EventTarget();
+reviewMotion.matches = false;
+if (['PO-13', 'PO-14', 'PO-24'].includes(caseId)) {
+    const nativeMatchMedia = window.matchMedia.bind(window);
+    window.matchMedia = query => query === '(prefers-reduced-motion: reduce)'
+        ? reviewMotion : nativeMatchMedia(query);
+}
+const testStorage = new Map([['zombie-defense.best-score', '30']]);
+if (['JG-31', 'JG-49', 'JG-50'].includes(caseId)) {
+    document.getElementById('game').dataset.formation = 'compact';
+} else if (['JG-29', 'JG-40'].includes(caseId)) {
+    document.getElementById('game').dataset.formation = new URLSearchParams(location.search).get('formation') ?? 'wide';
+}
+if (caseId === 'JG-17') {
+    document.getElementById('game').dataset.formation = new URLSearchParams(location.search).get('formation') ?? 'balanced';
+}
+if (['PO-02', 'PO-04', 'PO-05', 'PO-07', 'PO-09', 'JG-13', 'JG-17', 'PO-10', 'PO-23'].includes(caseId)) {
+    Object.defineProperty(window, 'localStorage', { configurable: true, value: {
+        getItem: key => testStorage.get(key) ?? null,
+        setItem: (key, value) => testStorage.set(key, value)
+    } });
+}
+window.addEventListener('error', event => {
+    result.textContent = 'FAIL: ' + (event.message || 'Error al cargar un script');
+}, true);
+</script>
+<script src="../lib/phaser.js"></script>
+<script src="../src/match-state.js"></script>
+<script src="../src/road-rules.js"></script>
+<script src="../src/formation-rules.js"></script>
+<script src="../src/wave-planner.js"></script>
+<script src="../src/traffic-rules.js"></script>
+<script src="../src/collision-rules.js"></script>
+<script src="../src/runtime/input-rules.js"></script>
+<script src="../src/ui/labels.js"></script>
+<script src="../src/runtime/visuals.js"></script>
+<script src="../src/runtime/terrain.js"></script>
+<script src="../src/runtime/formation.js"></script>
+<script src="../src/runtime/controls.js"></script>
+<script src="../src/ui/screens.js"></script>
+<script src="../src/runtime/audio.js"></script>
+<script src="../src/runtime/spawning.js"></script>
+<script src="../src/runtime/combat.js"></script>
+<script src="../src/game.js"></script>
+<script src="formation-opening.js"></script>
+<script src="formation-hold.js"></script>
+<script src="aid-waves.js"></script>
+<script src="wave-objects.js"></script>
+<script src="tactical-layout.js"></script>
+<script src="barrels.js"></script>
+<script src="road-review.js"></script>
+<script src="medkits.js"></script>
+<script src="road-obstacles.js"></script>
+<script src="road-sections.js"></script>
+<script src="car-ammo.js"></script>
+<script>
+function assert(condition, message) {
+    if (!condition) throw new Error(message);
+}
+
+async function waitFor(predicate, message) {
+    const deadline = performance.now() + 5000;
+    while (!predicate()) {
+        assert(performance.now() < deadline, message);
+        await new Promise(resolve => setTimeout(resolve, 20));
+    }
+}
+
+function addZombie(scene, x, y) {
+    spawnZombie.call(scene);
+    const zombie = zombies.children.entries.at(-1);
+    zombie.setPosition(x, y);
+    return zombie;
+}
+
+function addBullet(scene, x, y) {
+    shootBulletFrom.call(scene, players.children.entries[0]);
+    const bullet = bullets.children.entries.at(-1);
+    bullet.setPosition(x, y);
+    return bullet;
+}
+
+function setSystemMotion(matches) {
+    reviewMotion.matches = matches;
+    reviewMotion.dispatchEvent(Object.assign(new Event('change'), { matches }));
+}
+
+function runBalanceReview(scene) {
+    const options = document.getElementById('balanceOptions');
+    const route = document.getElementById('balanceRoute');
+    const control = document.getElementById('balanceControl');
+    options.hidden = false;
+    const history = [];
+    let rapidFirePickups = 0;
+    let damagePickups = 0;
+    let speedPickups = 0;
+    const originalPermanentUpgrade = applyPermanentUpgrade;
+    applyPermanentUpgrade = function (type) {
+        if (type === 'damage') damagePickups++;
+        else speedPickups++;
+        originalPermanentUpgrade.call(this, type);
+    };
+    const originalRapidFire = activateRapidFire;
+    activateRapidFire = function () {
+        rapidFirePickups++;
+        originalRapidFire.call(this);
+    };
+    const originalAdvance = advanceWave;
+    advanceWave = function () {
+        history.push('Oleada ' + match.currentWave + ': ' + match.numSoldiers + ' soldados, ' +
+            match.livesLost + ' vidas perdidas, ' + match.livesRecovered + ' recuperadas, ' +
+            damagePickups + ' mejoras de daño, ' + speedPickups + ' de cadencia, ' +
+            rapidFirePickups + ' de fuego rápido, ' + match.spikeLosses +
+            ' bajas por pinchos, ' + match.barricadeLosses + ' por barricadas');
+        originalAdvance.call(this);
+    };
+    const originalCollect = collectSoldierPowerup;
+    collectSoldierPowerup = function (gate) {
+        if (route.value === 'all' || (route.value === 'first' && match.currentWave === 1)) {
+            originalCollect.call(this, gate);
+        }
+    };
+    const showResults = () => {
+        if (!match.gameStarted) return;
+        route.disabled = control.disabled = true;
+        const status = match.gameOver ? 'Partida terminada' : 'En juego';
+        result.textContent = [control.value + ' | ' + route.selectedOptions[0].text, ...history,
+            status + ': oleada ' + match.currentWave + ', ' + match.numSoldiers + ' soldados',
+            'Vidas perdidas: ' + match.livesLost + ' | Recuperadas: ' + match.livesRecovered +
+                ' | Mejoras de daño: ' + damagePickups + ' | Cadencia: ' + speedPickups +
+                ' | Fuego rápido: ' + rapidFirePickups,
+            'Bajas por pinchos: ' + match.spikeLosses + ' | Bajas por barricadas: ' + match.barricadeLosses,
+            'Llego al jefe: ' + (match.currentWave >= BOSS_WAVE ? 'si' : 'no')].join('\n');
+    };
+    scene.events.on('postupdate', showResults);
+    scene.events.once('shutdown', () => scene.events.off('postupdate', showResults));
+    result.textContent = 'Selecciona una ruta y pulsa START.';
+}
+
+</script>
+<script src="review-cases-recent.js"></script>
+<script src="review-cases-archive.js"></script>
+<script>
+async function run() {
+    if (!caseId) {
+        await waitFor(() => typeof menuOverlay !== 'undefined' && menuOverlay, 'Phaser no inicio.');
+        game.loop.sleep();
+        return;
+    }
+    const id = caseId;
+    result.textContent = 'RUNNING: ' + id;
+    assert(['JG-13', 'JG-17', 'PO-16', 'PO-23', 'PO-24'].includes(id) || Object.hasOwn(cases, id),
+        'Abre la prueba con el identificador de tarea en el enlace.');
+    await waitFor(() => typeof menuOverlay !== 'undefined' && menuOverlay, 'Phaser no inició.');
+    const scene = game.scene.scenes[0];
+    if (id === 'JG-13') return runBalanceReview(scene);
+    if (id === 'JG-17') {
+        scene.input.keyboard.emit('keydown-ENTER');
+        match.currentWave = 2;
+        advanceWave.call(scene);
+        match.numSoldiers = MAX_SOLDIERS;
+        updateSoldiersFormation.call(scene);
+        const width = PLAYER_WIDTH + (SOLDIERS_PER_ROW - 1) * SOLDIER_SPACING;
+        const rows = [...new Set(players.children.entries.map(soldier => soldier.y))];
+        result.textContent = 'JG-17: ' + PLAYER_WIDTH + ' px de soldado, ' + SOLDIER_SPACING +
+            ' px entre centros, ' + (rows[1] - rows[0]) + ' px entre filas; ancho total ' + width +
+            ' px. Prueba a esquivar los pinchos con flechas y con arrastre.';
+        return;
+    }
+    if (id === 'PO-23') {
+        const selector = menuVolumeText;
+        assert(selector.active && selector.input.enabled && selector.text === 'FX: 100% [V]',
+            'El menú debe mostrar el nivel inicial y permitir ajustarlo.');
+        scene.input.keyboard.emit('keydown-V', { repeat: false });
+        assert(selector.text === 'FX: 50% [V]' && !match.gameStarted, 'V debe ajustar el nivel antes de START.');
+        selector.emit('pointerdown');
+        assert(selector.text === 'FX: 25% [V]' && !match.soundEnabled && !match.gameStarted,
+            'Pulsar el selector debe cambiar el nivel sin activar el sonido ni iniciar la partida.');
+        scene.input.keyboard.emit('keydown-ENTER');
+        assert(match.gameStarted && !selector.active && volumeText.text === 'FX: 25% [V]',
+            'El HUD debe conservar el nivel elegido al iniciar.');
+        scene.input.keyboard.emit('keydown-M');
+        assert(match.soundEnabled && volumeText.text === 'FX: 25% [V]', 'Activar sonido debe conservar el nivel.');
+        scene.input.keyboard.emit('keydown-M');
+        assert(!match.soundEnabled && volumeText.text === 'FX: 25% [V]', 'Silenciar debe conservar el nivel.');
+        result.textContent = 'PASS: PO-23 · Phaser ' + Phaser.VERSION;
+        return;
+    }
+    if (id === 'PO-24') {
+        const selector = menuMotionText;
+        const start = menuOverlay.list.find(child => child.text?.startsWith('START'));
+        const check = (label, explanation) => {
+            assert(selector.text === 'Motion: ' + label + ' [R]\n' + explanation,
+                'Texto incorrecto para ' + label);
+            const bounds = selector.getBounds();
+            assert(bounds.left >= 0 && bounds.right <= GAME_WIDTH &&
+                bounds.top > start.getBounds().bottom && bounds.bottom < menuVolumeText.getBounds().top,
+                'El selector debe caber entre START y el volumen.');
+        };
+        check('system (full)', 'Follows your device setting');
+        setSystemMotion(true);
+        check('system (reduced)', 'Follows your device setting');
+        scene.input.keyboard.emit('keydown-R', { repeat: false });
+        setSystemMotion(false);
+        check('reduced', 'Less animation and shake');
+        selector.emit('pointerdown');
+        setSystemMotion(true);
+        check('full', 'All animations and shake');
+        selector.emit('pointerdown');
+        check('system (reduced)', 'Follows your device setting');
+        setSystemMotion(false);
+        check('system (full)', 'Follows your device setting');
+        assert(!match.gameStarted, 'El selector no debe iniciar la partida.');
+        result.textContent = 'PASS: PO-24 · Phaser ' + Phaser.VERSION;
+        return;
+    }
+    if (id === 'PO-16') {
+        const selector = menuMotionText;
+        const selectorLabel = () => selector.text.split('\n')[0];
+        assert(selector.active && selectorLabel() === motionText.text, 'El menú debe mostrar el modo actual.');
+        scene.input.keyboard.emit('keydown-R', { repeat: false });
+        assert(selectorLabel() === 'Motion: reduced [R]', 'R debe cambiar el selector inicial.');
+        selector.emit('pointerdown');
+        assert(selectorLabel() === 'Motion: full [R]', 'Tocar el selector debe cambiar el modo.');
+        scene.input.keyboard.emit('keydown-ENTER');
+        assert(!selector.active && match.gameStarted && motionText.text === 'Motion: full [R]',
+            'El modo elegido debe llegar al HUD al iniciar.');
+        result.textContent = 'PASS: PO-16 · Phaser ' + Phaser.VERSION;
+        return;
+    }
+    scene.input.keyboard.emit('keydown-ENTER');
+    assert(match.gameStarted, 'La partida no inició.');
+    if (!['PO-37', 'JG-94', 'JG-95', 'JG-89', 'JG-78', 'JG-74', 'JG-75', 'JG-79', 'JG-81', 'JG-76', 'JG-77', 'JG-86', 'JG-88', 'JG-99', 'JG-93'].includes(id) && !soldierPowerups.length)
+        spawnSoldierPowerup.call(scene);
+    const detail = await cases[id](scene);
+    result.textContent = 'PASS: ' + id + ' · Phaser ' + Phaser.VERSION + (detail ? '\n' + detail : '');
+}
+
+window.addEventListener('hashchange', () => location.reload());
+run().catch(error => { result.textContent = 'FAIL: ' + (caseId === 'JG-65' ? error.stack : error.message); });
+</script>
+</body>
+</html>
