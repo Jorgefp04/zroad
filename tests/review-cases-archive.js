@@ -35,29 +35,7 @@ Object.assign(cases, {
         return 'Puerta ' + initial + ' a +' + gate.value + ' tras ' +
             (delay * SIMULATION_STEP_MS / 1000).toFixed(2) + ' s fuera del carril. Soldados: ' + match.numSoldiers;
     },
-    'JG-35'(scene) {
-        advanceWave.call(scene);
-        advanceWave.call(scene);
-        const due = match.waveObjects.find(event => event.type === 'medkit').due;
-        updateWaveObjects.call(scene, due);
-        assert(!hasPickup(PICKUP_TYPES.MEDKIT), 'Con tres vidas no debe aparecer botiquín.');
-        loseLife.call(scene);
-        updateWaveObjects.call(scene, due + TRAFFIC_RETRY_MS);
-        const medkit = powerups.children.entries.find(p => p.powerupType === PICKUP_TYPES.MEDKIT);
-        assert(medkit?.texture.key === 'powerup-' + PICKUP_TYPES.MEDKIT, 'Debe aparecer un botiquín con su gráfico.');
-        const soldier = players.children.entries[0];
-        medkit.body.reset(soldier.x, soldier.y);
-        scene.physics.world.singleStep();
-        assert(!medkit.active && !medkitMarker.visible && match.lives === 3 && livesText.text === 'Lives: 3',
-            'Al recogerlo recupera una sola vida y oculta su aviso.');
-        loseLife.call(scene);
-        updateWaveObjects.call(scene, due + 2 * TRAFFIC_RETRY_MS);
-        assert(!hasPickup(PICKUP_TYPES.MEDKIT), 'Solo debe ofrecerse un botiquín por oleada.');
-        triggerGameOver.call(scene);
-        restoreLife.call(scene);
-        assert(match.lives === 2 && finalStatsText.text.includes('Lives lost: 2  |  Recovered: 1'),
-            'El fin de partida no debe recuperar vidas y el resumen debe distinguir pérdidas y recuperaciones.');
-    },
+    'JG-35'(scene) { return cases['JG-107'](scene); },
     async 'PO-15'(scene) {
         const keyboard = scene.input.keyboard;
         const press = (repeat = false) => keyboard.emit('keydown-R', { repeat });

@@ -55,7 +55,8 @@ const ZOMBIE_TYPES = {
     normal: { width: ZOMBIE_WIDTH, height: ZOMBIE_HEIGHT, color: 0xff0000, speed: 1, bonusHealth: 0 },
     fast: { width: 28, height: 48, color: 0xff8844, speed: 1.65, bonusHealth: 0 },
     tough: { width: 42, height: 38, color: 0xaa44ff, speed: 0.7, bonusHealth: 2 },
-    boss: { width: 80, height: 70, color: 0x9955dd, speed: 0.35, bonusHealth: 50 }
+    medic: { width: 38, height: 46, color: 0x40db99, speed: 0.22, bonusHealth: 4 },
+    boss: { width: 80, height: 70, color: 0x9955dd, speed: 0.35, bonusHealth: 100 }
 };
 const INITIAL_ZOMBIES_PER_WAVE = 7;
 const ZOMBIES_PER_WAVE_INCREASE = 3;
@@ -268,6 +269,7 @@ function stepSimulation() {
     updateLightObstacles.call(this, time);
     updateEntryWarning(time);
     updateEntities.call(this);
+    healNearMedics(time);
     updateBossShots.call(this, time);
     recordVisibleEncounters();
     checkWaveComplete.call(this);
@@ -425,7 +427,11 @@ function chooseBossReward(type) {
     else {
         match.bossUpgrades[type] = (match.bossUpgrades[type] || 0) + 1;
         if (type === 'reinforcement') {
-            match.soldierLimit = Math.min(MAX_SOLDIERS, match.soldierLimit + 1);
+            match.soldierLimit = Math.min(MAX_SOLDIERS, match.soldierLimit + 2);
+            updateSoldierCountDisplay();
+        } else if (type === 'backup') {
+            match.numSoldiers = Math.min(match.soldierLimit, match.numSoldiers + 2);
+            updateSoldiersFormation.call(this);
             updateSoldierCountDisplay();
         }
         showUpgradeText.call(this, BOSS_REWARDS[type].label.replace('\n', ' '));
@@ -445,13 +451,13 @@ function finishShoulderChoice(lane) {
 const BOSS_REWARDS = {
     damage: { label: '+1\nDAMAGE' }, speed: { label: '+15 ATTACK\nSPEED' },
     piercing: { label: 'PERFORACIÓN\n2º IMPACTO 25%' }, cold: { label: 'MUNICIÓN FRÍA\nCADA 4º TIRO' },
-    reinforcement: { label: '+1 PLAZA\nSOLDADOS' }, caliber: { label: 'CALIBRE ANCHO\n+25% BALA' },
+    reinforcement: { label: '+2 SLOT\nSOLDADOS' }, caliber: { label: 'CALIBRE ANCHO\n+25% BALA' },
     poison: { label: 'VENENO\n3 PULSOS' }, shoulder: { label: 'CIERRE DE\n1 CARRIL' },
-    escort: { label: 'ESCOLTA\n1 CONTACTO' }, adrenaline: { label: 'ADRENALINA\n+50% CADENCIA' },
+    adrenaline: { label: 'ADRENALINA\n+50% CADENCIA\nTRAS PÉRDIDA' },
     magnet: { label: 'IMÁN\n+15% SUMINISTROS' }, reserve: { label: 'BOTIQUÍN\nDE RESERVA' },
     shockwave: { label: 'ONDA DE CHOQUE\nCADA 8 BAJAS' }, ricochet: { label: 'REBOTE\nAL MATAR' },
-    opening: { label: 'TIRO INICIAL\nEMPUJA ZOMBI' }, recruit: { label: 'RECLUTA\nSI QUEDA 1' },
-    shield: { label: 'ESCUDO\nPIERDE 1 VIDA' }
+    opening: { label: 'TIRO INICIAL\nEMPUJA ZOMBI' }, recruit: { label: 'RECLUTA\nCUANDO\nHAYA 1 SOLDADO' },
+    shield: { label: 'ESCUDO\nEVITA MUERTE\nPOR CONTACTO' }, backup: {label: 'BACK UP\n+2 SOLDADOS'}
 };
 
 function drawBossRewards() {
@@ -463,6 +469,7 @@ function drawBossRewards() {
         if (['shockwave', 'ricochet', 'reserve'].includes(type) && defeated < 2) return false;
         if (type === 'shoulder' && defeated < 3) return false;
         if (type === 'reinforcement') return (levels[type] || 0) < 2 && match.soldierLimit < MAX_SOLDIERS;
+        if (type === 'backup') return match.numSoldiers < match.soldierLimit;
         if (type === 'shield' && match.lives <= 1) return false;
         return (levels[type] || 0) < (type === 'caliber' ? 2 : 1);
     });
@@ -489,7 +496,6 @@ function advanceWave() {
     scoutEnteredThisWave = false;
     match.currentWave++;
     if (isBossWave()) match.reserveRecruitUsed = false;
-    match.escortUsed = false;
     updateSoldierCountDisplay();
     if (!isBossWave() && match.closedLanePending !== undefined) {
         activateClosedLane.call(this, match.closedLanePending);

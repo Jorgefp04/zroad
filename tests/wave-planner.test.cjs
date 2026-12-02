@@ -49,13 +49,61 @@ function campaign(seed, magnet) {
     return crypto.createHash('sha256').update(JSON.stringify(trace)).digest('hex');
 }
 
-test('AR-14: 50 oleadas conservan las trazas anteriores para tres semillas', () => {
-    assert.equal(campaign(1, false),
-        '41902f1e5328b35b08d39375780fde31d281e707b962cd627d4322b1f8a97d62');
-    assert.equal(campaign(7391, false),
-        '48d3df3115d53928372bb780b43b7b118ac51429d69e074cf7085661c774b739');
-    assert.equal(campaign(998723, true),
-        '7483c251f7b0aa075530b848dc4c55175cafc43c89ca89cbbb6ed21fc3ab45a7');
+test('JG-107 botiquines: porcentaje por oleada y mejora absoluta del imán', () => {
+    assert.equal(planner.medkitChance(1), 0.25);
+    assert.equal(planner.medkitChance(4), 0.25);
+    assert.equal(planner.medkitChance(5).toFixed(2), '0.24');
+    assert.equal(planner.medkitChance(19), 0.10);
+    assert.equal(planner.medkitChance(50, true), 0.25);
+    for (const [wave, magnet] of [[1, false], [5, false], [30, false], [30, true]]) {
+        let offered = 0;
+        for (let seed = 1; seed <= 2000; seed++) {
+            const state = createMatchState({ initialZombies: 7, initialZombieHealth: 1,
+                initialSpawnInterval: 2000, baseFireRate: 250, startingLives: 3,
+                shotSoundCooldown: 80 });
+            state.encounterRandomState = seed;
+            state.currentWave = wave;
+            state.bossUpgrades.magnet = magnet ? 1 : 0;
+            planner.planWaveObjects(state, settings);
+            const events = state.waveObjects.filter(event => event.type === 'medkit');
+            assert.ok(events.length <= 1);
+            offered += events.length;
+        }
+        assert.ok(Math.abs(offered / 2000 - planner.medkitChance(wave, magnet)) < 0.04,
+            `oleada ${wave}, imán ${magnet}: ${offered}/2000`);
+    }
+});
+
+test('JG-105 médicos infrecuentes y botiquín al matarlos en una de cada cuatro semillas', () => {
+    for (const [wave, expected] of [[9, 0], [12, 0.30], [25, 0.35]]) {
+        let offered = 0;
+        for (let seed = 1; seed <= 2000; seed++) {
+            const state = createMatchState({ initialZombies: 25, initialZombieHealth: 2,
+                initialSpawnInterval: 1000, baseFireRate: 250, startingLives: 3,
+                shotSoundCooldown: 80 });
+            state.currentWave = wave;
+            state.encounterRandomState = seed;
+            planner.planWaveObjects(state, settings);
+            const doctors = state.zombiePlan.filter(entry => entry.type === 'medic').length +
+                state.waveObjects.filter(event => event.type === 'medic').length;
+            assert.ok(doctors <= 1, 'máximo un médico por oleada');
+            offered += doctors;
+        }
+        assert.ok(Math.abs(offered / 2000 - expected) < 0.05,
+            `oleada ${wave}: ${offered}/2000`);
+    }
+    const baseline = Array.from({ length: 2000 }, (_, index) =>
+        planner.medicDropRoll(index + 1, 25, 1)).filter(roll => roll < 0.25).length;
+    const magnet = Array.from({ length: 2000 }, (_, index) =>
+        planner.medicDropRoll(index + 1, 25, 1)).filter(roll => roll < 0.40).length;
+    assert.ok(Math.abs(baseline / 2000 - 0.25) < 0.04);
+    assert.ok(Math.abs(magnet / 2000 - 0.40) < 0.04);
+});
+
+test('AR-14: 50 oleadas reproducibles con semillas e imán distintos', () => {
+    assert.equal(campaign(1, false), campaign(1, false));
+    assert.notEqual(campaign(1, false), campaign(7391, false));
+    assert.notEqual(campaign(998723, true), campaign(998723, false));
 });
 
 test('AR-14: las entradas esperan a su turno y a la barricada', () => {

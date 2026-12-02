@@ -26,25 +26,36 @@ function getFormationSlots(count, center, edge = 0, step = 0) {
 function updateSoldiersFormation() {
     match.numSoldiers = Phaser.Math.Clamp(match.numSoldiers, 0, match.soldierLimit);
     const oldSoldiers = [...players.children.entries];
+    const previousStep = match.edgeFormationStep;
+    const previousEdge = match.formationEdge;
+    const previousEntryStep = match.edgeEntryStep;
     let center = GAME_WIDTH / 2;
     if (oldSoldiers.length) {
         const { left, right } = getFormationBounds(oldSoldiers);
         center = (left + right) / 2;
     }
-    match.formationEdge = 0;
-    match.edgeFormationStep = 0;
+    match.formationEdge = previousEdge;
+    match.edgeFormationStep = previousStep;
+    match.edgeEntryStep = Math.min(previousEntryStep, previousStep);
     match.edgeOpeningStep = 0;
     match.edgeFormationCenter = null;
     match.edgeHoldStartedAt = null;
+    while (match.edgeFormationStep > 0 &&
+        JSON.stringify(getFormationRows(match.numSoldiers, match.edgeFormationStep)) ===
+        JSON.stringify(getFormationRows(match.numSoldiers, match.edgeFormationStep - 1)))
+        match.edgeFormationStep--;
+    match.edgeEntryStep = Math.min(match.edgeEntryStep, match.edgeFormationStep);
+    if (!match.edgeFormationStep) match.formationEdge = 0;
     for (const soldier of oldSoldiers.slice(match.numSoldiers)) soldier.destroy();
 
-    let slots = getFormationSlots(match.numSoldiers, center);
+    let slots = getFormationSlots(match.numSoldiers, center, match.formationEdge, match.edgeFormationStep);
     if (roadSection && slots.some(slot => roadBlocksSweep({ ...slot,
         width: PLAYER_WIDTH, height: PLAYER_HEIGHT }))) {
         const candidates = Array.from({ length: GAME_WIDTH + 1 }, (_, x) => x)
             .sort((a, b) => Math.abs(a - center) - Math.abs(b - center));
         for (const candidate of candidates) {
-            const alternative = getFormationSlots(match.numSoldiers, candidate);
+            const alternative = getFormationSlots(match.numSoldiers, candidate,
+                match.formationEdge, match.edgeFormationStep);
             if (alternative.every(slot => !roadBlocksSweep({ ...slot,
                 width: PLAYER_WIDTH, height: PLAYER_HEIGHT }))) {
                 slots = alternative;
@@ -62,6 +73,10 @@ function updateSoldiersFormation() {
             soldier.nextShotAt = 0;
             players.add(soldier);
         }
+    }
+    if (match.edgeFormationStep) {
+        const bounds = getFormationBounds(players.children.entries);
+        match.edgeFormationCenter = (bounds.left + bounds.right) / 2;
     }
 }
 

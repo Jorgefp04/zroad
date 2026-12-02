@@ -67,7 +67,8 @@ function getNextZombiePositions(group = getZombieGroup()) {
         !roadBlocksEntry({ ...entry, x }) && canEnterTraffic({ ...entry, x }, traffic);
     if (boss) {
         const index = match.zombiesSpawned;
-        const x = GAME_WIDTH * (index + 1) / (match.zombiesPerWave + 1);
+        const spacing = width + TRAFFIC_GAP + 8;
+        const x = GAME_WIDTH / 2 + (index - (match.zombiesPerWave - 1) / 2) * spacing;
         if (fits(x)) return [x];
         const lanes = Array.from({ length: ZOMBIE_SPAWN_LANES }, (_, lane) => getLaneCenter(lane))
             .sort((a, b) => Math.abs(a - x) - Math.abs(b - x));
@@ -292,10 +293,15 @@ function spawnZombie(type = 'normal', laneX = GAME_WIDTH / 2) {
     if (type === 'boss') {
         const plan = match.zombiePlan[match.zombiesSpawned];
         zombie.bossIndex = match.zombiesSpawned;
-        zombie.patrolCenter = x;
         zombie.bossStyle = plan?.style ?? 'brute';
         zombie.patrolVelocity = (plan?.direction ?? 1) * BOSS_PATROL_SPEED *
+            (1 + Math.max(0, Math.floor(match.currentWave / BOSS_WAVE) - 1) * 0.15) *
             (zombie.bossStyle === 'spitter' ? 0.65 : 1);
+        zombie.patrolRandomState = (match.encounterSeed ^
+            Math.imul(match.currentWave, 0x9e3779b9) ^
+            Math.imul(zombie.bossIndex + 1, 0x85ebca6b)) >>> 0 || 1;
+        zombie.patrolTurnAt = simulationTime() + 700 + Math.floor(bossPatrolRandom(zombie) * 900);
+        zombie.patrolPace = 0.8 + bossPatrolRandom(zombie) * 0.4;
         zombie.nextShotAt = simulationTime() + BOSS_SHOT_INTERVAL_MS;
         zombie.health += (Math.floor(match.currentWave / BOSS_WAVE)-1) * bonusHealth;
         zombie.maxHealth = zombie.health;
@@ -405,6 +411,8 @@ function updateDecoy(time) {
 function updateWaveObjects(time) {
     for (const event of match.waveObjects) {
         if (event.done || time < event.retryAt) continue;
+        // JG-88: descartar señuelos de planes anteriores mientras las hordas estén inactivas.
+        if (event.type === 'decoy') { event.done = true; event.cancelled = true; continue; }
         if (event.expires && time > event.expires) { event.done = true; event.cancelled = true; continue; }
         if (!ZDWavePlanner.isEventDue(event, match, time, TACTICAL_REWARD_DELAY_MS)) continue;
         let entered = false;
@@ -432,9 +440,18 @@ function updateWaveObjects(time) {
             if (entered && event.layout?.barrel) spawnBarrel.call(this);
         } else if (event.type === 'medkit') {
             entered = match.medkitSpawnedThisWave;
-            if (!entered && match.lives < STARTING_LIVES && !hasPickup(PICKUP_TYPES.MEDKIT)) {
-                entered = spawnLanePickup.call(this, PICKUP_TYPES.MEDKIT, undefined, true);
+            if (!entered && !hasPickup(PICKUP_TYPES.MEDKIT)) {
+                entered = spawnLanePickup.call(this, PICKUP_TYPES.MEDKIT, event.lane, true);
                 match.medkitSpawnedThisWave = entered;
+            }
+        } else if (event.type === 'medic') {
+            const x = getLaneCenter(event.lane);
+            const kind = ZOMBIE_TYPES.medic;
+            if (canEnterTraffic({ x, y: -kind.height, width: kind.width,
+                height: kind.height, speed: match.zombiesSpeed * kind.speed, zombie: true },
+            getDescendingTraffic()) && !closedLaneBlocks(x, kind.width)) {
+                spawnZombie.call(this, 'medic', x);
+                entered = true;
             }
         } else if (event.type === 'road') {
             if (!roadSection) {

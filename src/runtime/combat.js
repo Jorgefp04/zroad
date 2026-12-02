@@ -24,18 +24,52 @@ function shootWhenReady(soldier, time) {
         (time < match.adrenalineUntil ? 1.5 : 1);
 }
 
+function healNearMedics(time) {
+    for (const medic of zombies.children.entries) {
+        if (!medic.active || medic.type !== 'medic' || medic.y < 0 ||
+            time < (medic.nextHealAt ?? 0)) continue;
+        medic.nextHealAt = time + 900;
+        for (const target of zombies.children.entries) {
+            if (!target.active || target === medic || target.health >= target.maxHealth ||
+                Math.hypot(target.x - medic.x, target.y - medic.y) > 125) continue;
+            target.health = Math.min(target.maxHealth, target.health + 1);
+            updateHealthBar(target);
+        }
+    }
+}
+
+function bossPatrolRandom(zombie) {
+    let state = zombie.patrolRandomState;
+    state ^= state << 13; state ^= state >>> 17; state ^= state << 5;
+    zombie.patrolRandomState = state >>> 0 || 1;
+    return zombie.patrolRandomState / 0x100000000;
+}
+
 function moveBoss(zombie) {
-    const edge = zombie.width / 2;
-    const index = zombie.bossIndex;
-    const slot = GAME_WIDTH / (match.zombiesPerWave + 1);
-    const center = zombie.patrolCenter ?? slot * (index + 1);
-    const travel = Math.min(slot * 0.38, Math.max(0, (slot - zombie.width - TRAFFIC_GAP) / 2));
+    if (simulationTime() >= zombie.patrolTurnAt) {
+        if (bossPatrolRandom(zombie) < 0.7) zombie.patrolVelocity *= -1;
+        zombie.patrolPace = 0.65 + bossPatrolRandom(zombie) * 0.8;
+        zombie.patrolTurnAt = simulationTime() + 550 + Math.floor(bossPatrolRandom(zombie) * 1100);
+    }
     const bounds = getRoadBounds(zombie.y, zombie.height);
-    const left = Math.max(bounds.left + edge, center - travel);
-    const right = Math.min(bounds.right - edge, center + travel);
-    const nextX = zombie.x + zombie.patrolVelocity;
-    zombie.x = Phaser.Math.Clamp(nextX, left, right);
-    if (zombie.x !== nextX) zombie.patrolVelocity *= -1;
+    const left = bounds.left + zombie.width / 2;
+    const right = bounds.right - zombie.width / 2;
+    const next = zombie.x + zombie.patrolVelocity * zombie.patrolPace;
+    let x = Phaser.Math.Clamp(next, left, right);
+    // Los jefes se desplazan por separado; cuando comparten altura se ceden el paso.
+    for (const other of zombies.children.entries) {
+        if (!other.active || other === zombie || other.type !== 'boss' ||
+            Math.abs(zombie.y - other.y) >= (zombie.height + other.height) / 2 + TRAFFIC_GAP) continue;
+        const clearance = (zombie.width + other.width) / 2 + TRAFFIC_GAP;
+        if (zombie.patrolVelocity > 0 && other.x >= zombie.x)
+            x = Math.min(x, other.x - clearance);
+        else if (zombie.patrolVelocity < 0 && other.x <= zombie.x)
+            x = Math.max(x, other.x + clearance);
+    }
+    x = Phaser.Math.Clamp(x, left, right);
+    if (Math.abs(x - zombie.x) < 1e-6 && next !== zombie.x)
+        zombie.patrolVelocity *= -1;
+    zombie.x = x;
     if (zombie.bossStyle === 'spitter' && zombie.y > 0 && simulationTime() >= zombie.nextShotAt) {
         const target = players.children.entries.find(soldier => soldier.active);
         const shot = this.add.circle(zombie.x, zombie.y + zombie.height / 2, 8, 0xf19169);
@@ -274,6 +308,13 @@ function damageZombie(zombie, damage, completeWave = true) {
             }
         }
         removeZombie(zombie);
+        if (zombie.type === 'medic') {
+            const roll = ZDWavePlanner.medicDropRoll(match.encounterSeed,
+                match.currentWave, ++match.medicKills);
+            if (roll < 0.25 + (match.bossUpgrades.magnet ? 0.15 : 0))
+                createPickup.call(this, zombieX, Math.min(zombieY, GAME_HEIGHT - POWERUP_SIZE),
+                    PICKUP_TYPES.MEDKIT);
+        }
         spawnDeathParticles.call(this, zombieX, zombieY);
         playSound.call(this, 'kill');
         
@@ -384,15 +425,6 @@ function applyPermanentUpgrade(type) {
 function hitPlayer(_soldier, zombie) {
     if (!match.gameStarted || match.gameOver) return;
     if (simulationTime() < (match.shieldUntil || 0)) return;
-    if (match.bossUpgrades.escort && !isBossWave() && !match.escortUsed) {
-        match.escortUsed = true;
-        updateSoldierCountDisplay();
-        match.shieldUntil = simulationTime() + 1200;
-        if (zombie?.active) removeZombie(zombie);
-        showUpgradeText.call(this, 'ESCOLTA DE RETAGUARDIA');
-        checkWaveComplete.call(this);
-        return;
-    }
     if (match.bossUpgrades.shield && match.lives > 1) {
         loseLife.call(this);
         match.shieldUntil = simulationTime() + 1200;

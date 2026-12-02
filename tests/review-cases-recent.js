@@ -8,6 +8,77 @@ function prepareAdvancedEncounterReview(scene) {
 }
 
 const cases = {
+    'JG-105'(scene) {
+        const detail = cases['JG-74'](scene);
+        match.currentWave = Number(new URLSearchParams(location.search).get('wave')) || 12;
+        match.soldierLimit = Math.max(match.soldierLimit, 8);
+        match.numSoldiers = Math.max(match.numSoldiers, 8);
+        updateSoldiersFormation.call(scene);
+        match.bulletDamage = Math.max(match.bulletDamage, 3);
+        match.zombiesSpeed = Math.min(match.zombiesSpeed, 2);
+        spawnZombie.call(scene, 'medic', getLaneCenter(2));
+        spawnZombie.call(scene, 'tough', getLaneCenter(2));
+        const [medic, patient] = zombies.children.entries.slice(-2);
+        medic.y = 120; patient.y = 145; patient.health = patient.maxHealth - 2;
+        const expectedDrop = ZDWavePlanner.medicDropRoll(match.encounterSeed,
+            match.currentWave, match.medicKills + 1) < 0.25 +
+            (match.bossUpgrades.magnet ? 0.15 : 0);
+        const replay = document.getElementById('replay');
+        replay.hidden = false;
+        replay.onclick = () => location.reload();
+        const status = document.createElement('p');
+        replay.after(status);
+        scene.events.on('postupdate', () => {
+            status.textContent = `Médicos abatidos: ${match.medicKills}; botiquines visibles: ` +
+                powerups.children.entries.filter(p => p.active && p.powerupType === PICKUP_TYPES.MEDKIT).length;
+        });
+        return detail + ' El zombi verde lento cura al zombi cercano: prioriza dispararle. ' +
+            (expectedDrop ? 'Esta semilla deja un botiquín al matarlo. ' :
+                'Esta semilla no deja botiquín al matarlo. ') +
+            'Muévete con flechas o arrastra, pausa y repite.';
+    },
+    'JG-106'(scene) {
+        const detail = cases['JG-94'](scene);
+        const controls = document.createElement('div');
+        for (const [label, lane] of [['Cerrar lateral izquierdo', 0],
+            ['Cerrar lateral derecho', ZOMBIE_SPAWN_LANES - 1]]) {
+            const button = document.createElement('button');
+            button.textContent = label;
+            button.onclick = () => {
+                activateClosedLane.call(scene, lane);
+                controls.querySelectorAll('button').forEach(control => { control.disabled = true; });
+            };
+            controls.append(button);
+        }
+        document.getElementById('replay').after(controls);
+        return detail + ' Cada jefe cambia de dirección y ritmo por separado. ' +
+            'Cierra un lateral y comprueba que ninguno invade el carril cerrado; repite la semilla.';
+    },
+    'JG-107'(scene) {
+        const detail = cases['JG-74'](scene);
+        const wave = Number(new URLSearchParams(location.search).get('wave')) || 1;
+        match.currentWave = wave;
+        match.medkitSpawnedThisWave = false;
+        let seed = 1;
+        for (; seed <= 2000; seed++) {
+            match.encounterRandomState = seed;
+            planWaveObjects();
+            if (match.waveObjects.some(event => event.card === 'medkit_roll')) break;
+        }
+        assert(seed <= 2000, 'Debe haber una semilla que ofrece botiquín.');
+        const medkit = match.waveObjects.find(event => event.card === 'medkit_roll');
+        updateWaveObjects.call(scene, Math.max(simulationTime(), medkit.due));
+        assert(medkit.done && hasPickup(PICKUP_TYPES.MEDKIT), 'Debe aparecer el botiquín.');
+        const replay = document.getElementById('replay');
+        replay.hidden = false;
+        replay.onclick = () => location.reload();
+        return detail + ` Ronda ${wave}, semilla ${seed}: botiquín visible desde el comienzo. ` +
+            'Muévete para recogerlo; pierde vida y repite. Imán añade 15 puntos a la probabilidad.';
+    },
+    'JG-108'(scene) {
+        assert(!Object.hasOwn(BOSS_REWARDS, 'escort'), 'Escolta no debe existir.');
+        return cases['JG-94'](scene) + ' Comprueba las recompensas sin Escolta.';
+    },
     'JG-95'(scene) {
         const detail = cases['JG-94'](scene);
         const params = new URLSearchParams(location.search);
@@ -110,6 +181,22 @@ const cases = {
             (simulated ? 'Esta prueba local simula la publicación: no envía datos al ranking mundial. ' :
                 'Esta prueba usa la API de ranking del servidor. ') +
             'Puedes reiniciar con ESPACIO o pulsando el botón del juego.';
+    },
+    'JG-101'(scene) {
+        const detail = cases['JG-93'](scene);
+        const replay = document.getElementById('replay');
+        const lose = document.createElement('button');
+        lose.textContent = 'Perder un soldado';
+        replay.after(lose);
+        lose.onclick = () => {
+            if (match.numSoldiers <= 1) return;
+            match.numSoldiers--;
+            updateSoldiersFormation.call(scene);
+            updateSoldierCountDisplay();
+        };
+        return detail + ' Compacta antes de llegar al borde, compacta allí otra etapa ' +
+            'y aléjate: debe conservar la etapa anterior. Pierde un soldado con el botón ' +
+            'y comprueba que no vuelve a la formación abierta.';
     },
     'JG-93'(scene) {
         const count = Number(new URLSearchParams(location.search).get('soldiers')) || 16;
@@ -411,40 +498,7 @@ const cases = {
             'Flechas o arrastre para moverte, Esc para pausar. Repite o cambia la semilla para comparar encuentros.';
     },
     'JG-77'(scene) {
-        const detail = cases['JG-74'](scene);
-        const seed = match.encounterSeed;
-        clearSoldierPowerups();
-        match.encounterExposure = match.currentWave >= 12 ? { decoy: 2 } : {};
-        match.encounterLastSeen = {};
-        match.encounterRandomState = seed;
-        planWaveObjects();
-        const offer = match.waveObjects.find(event => event.type === 'decoy');
-        assert(offer,
-            'La semilla de prueba debe ofrecer un señuelo.');
-        const supply = match.waveObjects.find(event => event.guaranteed);
-        assert(supply, 'La caja garantizada debe acompañar al señuelo.');
-        supply.lane = (offer.lane + 2) % ZOMBIE_SPAWN_LANES;
-        match.waveObjects = [offer, supply];
-        match.concentratedLane = null;
-        offer.due = simulationTime();
-        offer.progress = 0;
-        offer.expires = offer.due + ENCOUNTER_RETRY_LIMIT_MS;
-        supply.due = simulationTime() + 2200;
-        supply.progress = 1;
-        entryMarker.setVisible(false);
-        match.lastSpawn = simulationTime() + ENTRY_WARNING_MS;
-        updateWaveObjects.call(scene, simulationTime());
-        assert(decoy?.shape?.active, 'El señuelo debe estar visible al comenzar la prueba.');
-        prepareAdvancedEncounterReview(scene);
-        const status = document.createElement('p');
-        document.getElementById('replay').after(status);
-        scene.events.on('postupdate', () => {
-            status.textContent = `Semilla ${seed} · Señuelo: ${decoy?.shape?.active ? 'dispara al círculo naranja' :
-                match.decoyUntil > simulationTime() ? 'ZOMBIS -> carril ' + (match.decoyLane + 1) : 'espera / agotado'} · ` +
-                `Zombis ${zombies.children.entries.length} · Suministros ${powerups.children.entries.length}`;
-        });
-        return detail + ' El señuelo aparece de inmediato en el carril de la semilla. ' +
-            'Apunta al círculo naranja para desviar los zombis individuales; dispara a la caja para revelar su mejora.';
+        return cases['JG-88'](scene); // JG-88: el señuelo se desactivó con las hordas.
     },
     'JG-76'(scene) {
         const detail = cases['JG-74'](scene);

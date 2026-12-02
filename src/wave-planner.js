@@ -7,9 +7,11 @@ const ENCOUNTER_CATALOG = [
     { id: 'barrier', pieces: ['barricade'], cost: 2, early: 3, late: 2, needs: [], minWave: 4, space: 66, lead: 1400 },
     { id: 'road', pieces: ['road'], cost: 2, early: 2, late: 2, needs: [], minWave: 6,
         space: 208, lead: 2200, restWaves: 1, incompatible: ['spike_horde'] },
-    { id: 'aid', pieces: ['medkit'], cost: 1, early: 2, late: 2, needs: [], minWave: 3, space: 25, lead: 1200, restWaves: 2 },
+    // JG-107: botiquines con probabilidad por ronda, independientes del presupuesto.
+    // { id: 'aid', pieces: ['medkit'], cost: 1, early: 2, late: 2, needs: [], minWave: 3, space: 25, lead: 1200, restWaves: 2 },
     { id: 'scout', pieces: ['scout'], cost: 1, early: 2, late: 2, needs: [], minWave: 3, space: 20, lead: 1200, restWaves: 2 },
-    { id: 'decoy', pieces: ['decoy'], cost: 2, early: 2, late: 3, needs: [], minWave: 7, space: 32, lead: 1800, restWaves: 1 },
+    // JG-88: el señuelo asociado a la horda queda inactivo junto con las hordas.
+    // { id: 'decoy', pieces: ['decoy'], cost: 2, early: 2, late: 3, needs: [], minWave: 7, space: 32, lead: 1800, restWaves: 1 },
     // JG-88: { id: 'spike_horde', pieces: ['spikes'], cost: 3, early: 0, late: 5, needs: ['spikes'], minWave: 7,
     //     space: 96, lead: 2200, horde: true, incompatible: ['road'] },
     { id: 'log_barrel', pieces: ['barricade'], cost: 4, early: 0, late: 4, needs: ['barricade'], minWave: 8, space: 120, lead: 2200, barrel: true },
@@ -22,6 +24,37 @@ function encounterRandom(match) {
     state ^= state << 13; state ^= state >>> 17; state ^= state << 5;
     match.encounterRandomState = state >>> 0;
     return match.encounterRandomState / 0x100000000;
+}
+
+function medkitChance(wave, magnet = false) {
+    return Math.max(0.10, 0.25 - Math.max(0, wave - 4) * 0.01) + (magnet ? 0.15 : 0);
+}
+
+function medicDropRoll(seed, wave, killIndex) {
+    let value = (seed ^ Math.imul(wave, 0x9e3779b9) ^ Math.imul(killIndex, 0x85ebca6b)) >>> 0;
+    value ^= value >>> 16;
+    value = Math.imul(value, 0x7feb352d);
+    value ^= value >>> 15;
+    value = Math.imul(value, 0x846ca68b);
+    value ^= value >>> 16;
+    return (value >>> 0) / 0x100000000;
+}
+
+function medicOffer(match, chance) {
+    // Evita el sesgo del primer valor xorshift en semillas enteras pequeñas.
+    encounterRandom(match);
+    return encounterRandom(match) < chance;
+}
+
+function offerMedkit(match, wave, duration, lanes) {
+    if (match.waveObjects.some(event => event.type === 'medkit' && !event.cancelled)) return;
+    // La primera salida xorshift de semillas pequeñas está sesgada hacia cero.
+    encounterRandom(match);
+    if (encounterRandom(match) >= medkitChance(wave, !!match.bossUpgrades.magnet)) return;
+    match.waveObjects.push({ type: 'medkit', card: 'medkit_roll', cost: 0,
+        lane: Math.floor(encounterRandom(match) * lanes),
+        due: match.waveStartedAt, progress: 0, retryAt: 0, done: false,
+        offeredWave: wave, expires: match.waveStartedAt + duration });
 }
 
 function encounterChoice(match, items, weight) {
@@ -63,6 +96,7 @@ function planWaveObjects(match, settings, carry = []) {
     match.concentratedLane = null;
     match.zombiePlan = [];
     match.plannedWave = wave;
+    offerMedkit(match, wave, duration, ZOMBIE_SPAWN_LANES);
     if (isBossWave(wave, BOSS_WAVE)) {
         const styles = ['brute'];
         if (wave >= 10) styles.push('weaver');
@@ -72,6 +106,10 @@ function planWaveObjects(match, settings, carry = []) {
             style: wave === BOSS_WAVE ? 'brute' : styles[Math.floor(encounterRandom(match) * styles.length)],
             direction: wave === BOSS_WAVE ? 1 : encounterRandom(match) < 0.5 ? -1 : 1
         }));
+        if (wave >= 25 && medicOffer(match, 0.35)) match.waveObjects.push({ type: 'medic', card: 'medic', cost: 0,
+            lane: Math.floor(encounterRandom(match) * ZOMBIE_SPAWN_LANES),
+            due: match.waveStartedAt + 1500, progress: Infinity, retryAt: 0,
+            done: false, offeredWave: wave });
         return;
     }
     // Tres ventanas iniciales, y más oportunidades espaciadas en las oleadas largas.
@@ -161,6 +199,8 @@ function planWaveObjects(match, settings, carry = []) {
             retryAt: 0, done: false, seen: false });
     }
     match.encounterRandomState = randomState;
+    const medicIndex = wave >= 10 && medicOffer(match, 0.15)
+        ? Math.floor(encounterRandom(match) * match.zombiesPerWave) : -1;
     for (let index = 0; index < match.zombiesPerWave; index++) {
         // JG-88: const groupSize = 1 + Math.floor(encounterRandom(match) * getHordeSize());
         const variants = [{ type: 'normal', weight: 8 },
@@ -168,8 +208,8 @@ function planWaveObjects(match, settings, carry = []) {
             { type: 'tough', weight: wave >= TOUGH_FIRST_WAVE ? 1 + progress * 3 : 0 }]
             .filter(option => option.weight > 0 && (option.type === 'normal' ||
                 match.encounterExposure[option.type] || !match.waveNovelty));
-        const type = encounterChoice(match, variants, option => option.weight).type;
-        if (type !== 'normal' && !match.encounterExposure[type]) match.waveNovelty = type;
+        const type = index === medicIndex ? 'medic' : encounterChoice(match, variants, option => option.weight).type;
+        if (type !== 'medic' && type !== 'normal' && !match.encounterExposure[type]) match.waveNovelty = type;
         // JG-88: const paired = wave >= PAIRED_ZOMBIE_FIRST_WAVE && encounterRandom(match) < progress * 0.6;
         // for (let member = 0; member < groupSize && index < match.zombiesPerWave; member++, index++)
         //     match.zombiePlan.push({ type, laneIndex: groupIndex * 2,
@@ -225,6 +265,7 @@ function prepareCarriedEncounters(match, bossWave, time, warningLead) {
 }
 
 const rules = { ENCOUNTER_CATALOG, encounterRandom, encounterChoice, pickPowerupType,
+    medkitChance, medicDropRoll,
     planWaveObjects, isEventDue, recordEncounterSeen, prepareCarriedEncounters };
 if (typeof module === 'object' && module.exports) module.exports = rules;
 else root.ZDWavePlanner = rules;

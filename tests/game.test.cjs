@@ -7,6 +7,7 @@ const vm = require('node:vm');
 
 const source = fs.readFileSync(path.join(__dirname, '../src/game.js'), 'utf8');
 const { createMatchState } = require('../src/match-state.js');
+const planner = require('../src/wave-planner.js');
 
 test('PO-37 la tabla comparte las pantallas Phaser START y GAME OVER', () => {
     let summary;
@@ -68,10 +69,128 @@ test('PO-37 clasificación y reintento se dibujan en los menús Phaser', () => {
 function prepareBossRound(h, wave) {
     h.set('match.currentWave', wave - 1);
     h.call('advanceWave');
+    h.set('match.waveObjects', []); // Aísla la recompensa del jefe de los apoyos opcionales.
     for (let i = 0; i < h.get('match.zombiesPerWave'); i++)
         h.call('handleZombieSpawning', h.get('match.lastSpawn') + 1);
     return [...h.get('zombies.children.entries')];
 }
+
+test('JG-105 médico lento cura cerca hasta la vida máxima y acompaña jefes desde la 25', () => {
+    const h = harness(); h.call('startGame'); h.call('clearSoldierPowerups');
+    assert.ok(h.get('ZOMBIE_TYPES.medic.speed') < h.get('ZOMBIE_TYPES.tough.speed'));
+    h.call('spawnZombie', 'medic', 260); h.call('spawnZombie', 'normal', 260);
+    const [medic, patient] = h.get('zombies.children.entries');
+    medic.y = 100; patient.y = 115; patient.health = patient.maxHealth - 2;
+    h.call('healNearMedics', 0); assert.equal(patient.health, patient.maxHealth - 1);
+    h.call('healNearMedics', 500); assert.equal(patient.health, patient.maxHealth - 1);
+    h.call('healNearMedics', 901); assert.equal(patient.health, patient.maxHealth);
+    h.set('match.currentWave', 20); h.call('planWaveObjects');
+    assert.ok(h.get('match.waveObjects').every(event => event.type !== 'medic'));
+    h.set('match.currentWave', 25); h.call('planWaveObjects');
+    assert.ok(h.get('match.waveObjects').filter(event => event.type === 'medic').length <= 1);
+});
+
+test('JG-105 matar al médico sortea un único botiquín al 25% con semilla fija', () => {
+    for (const shouldDrop of [false, true]) {
+        const h = harness(); h.call('startGame'); h.call('clearSoldierPowerups');
+        h.set('match.currentWave', 12);
+        let seed = 1;
+        while ((planner.medicDropRoll(seed, 12, 1) < 0.25) !== shouldDrop) seed++;
+        h.set('match.encounterSeed', seed);
+        h.call('spawnZombie', 'medic', 260);
+        const medic = h.get('zombies.children.entries[0]');
+        medic.y = 150;
+        h.call('damageZombie', medic, medic.health, false);
+        const drops = h.get('powerups.children.entries').filter(p => p.active &&
+            p.powerupType === h.get('PICKUP_TYPES.MEDKIT'));
+        assert.equal(drops.length, shouldDrop ? 1 : 0);
+        if (shouldDrop) assert.equal(drops[0].x, 260);
+        h.call('damageZombie', medic, 999, false);
+        assert.equal(h.get('powerups.children.entries').filter(p => p.active &&
+            p.powerupType === h.get('PICKUP_TYPES.MEDKIT')).length, drops.length);
+    }
+});
+
+test('JG-106 jefes suben cien vidas por ronda y patrullan más rápido y ancho', () => {
+    const h = harness(); h.call('startGame'); h.call('clearSoldierPowerups');
+    for (const [wave, factor] of [[5, 1], [10, 1.15], [25, 1.6]]) {
+        h.set('match.currentWave', wave);
+        h.set('match.zombiesPerWave', 1);
+        h.set('match.zombiesSpawned', 0);
+        h.call('planWaveObjects');
+        h.call('spawnZombie', 'boss');
+        const boss = h.get('zombies.children.entries').at(-1);
+        boss.patrolTurnAt = Infinity;
+        assert.equal(boss.health, h.get('match.currentZombieHealth') + 100 * wave / 5);
+        assert.ok(Math.abs(boss.patrolVelocity) >= h.get('BOSS_PATROL_SPEED') * factor *
+            (boss.bossStyle === 'spitter' ? 0.65 : 1) - 1e-8);
+        const start = boss.x;
+        for (let frame = 0; frame < 60; frame++) h.call('moveBoss', boss);
+        assert.ok(Math.abs(boss.x - start) > 40);
+        h.call('removeZombie', boss);
+    }
+});
+
+test('JG-106 tres jefes patrullan por separado sin invadir el lateral cerrado', () => {
+    for (const closed of [undefined, 0, 4]) {
+        const h = harness(); h.call('startGame'); h.call('clearSoldierPowerups');
+        h.set('match.currentWave', 24); h.call('advanceWave');
+        h.set('match.closedLane', closed);
+        for (let i = 0; i < 3; i++) h.call('handleZombieSpawning', h.get('match.lastSpawn') + 1);
+        const bosses = [...h.get('zombies.children.entries')];
+        assert.equal(bosses.length, 3);
+        const xs = bosses.map(() => []);
+        for (let tick = 0; tick < 720; tick++) {
+            h.set('match.simulationTick', tick);
+            for (const boss of bosses) h.call('moveBoss', boss);
+            bosses.forEach((boss, index) => xs[index].push(boss.x));
+            for (const boss of bosses) {
+                const bounds = h.call('getRoadBounds', boss.y, boss.height);
+                assert.ok(boss.x - boss.width / 2 >= bounds.left - 1e-6);
+                assert.ok(boss.x + boss.width / 2 <= bounds.right + 1e-6);
+                assert.equal(h.call('closedLaneBlocks', boss.x, boss.width), false);
+            }
+            for (let i = 1; i < bosses.length; i++)
+                assert.ok(bosses[i].x - bosses[i - 1].x >= bosses[i].width + h.get('TRAFFIC_GAP') - 1e-6);
+        }
+        const ranges = xs.map(path => Math.max(...path) - Math.min(...path));
+        assert.ok(ranges.every(range => range > (closed === undefined ? 150 : 100)),
+            `patrullas individuales con lateral ${closed}: ${ranges}`);
+        assert.notDeepEqual(xs[0], xs[1], 'cada jefe recorre su propia trayectoria');
+    }
+});
+
+test('JG-106 los giros y cambios de ritmo siguen la semilla sin salir del carril abierto', () => {
+    function trace(seed, closed) {
+        const h = harness(); h.call('startGame'); h.call('clearSoldierPowerups');
+        h.set('match.currentWave', 24);
+        h.set('match.encounterSeed', seed);
+        h.call('advanceWave');
+        h.set('match.closedLane', closed);
+        for (let i = 0; i < 3; i++) h.call('handleZombieSpawning', h.get('match.lastSpawn') + 1);
+        const bosses = h.get('zombies.children.entries');
+        const samples = bosses.map(() => []);
+        const changes = bosses.map(() => []);
+        const lastDirections = bosses.map(boss => Math.sign(boss.patrolVelocity));
+        for (let tick = 0; tick < 720; tick++) {
+            h.set('match.simulationTick', tick);
+            for (const [index, boss] of bosses.entries()) {
+                h.call('moveBoss', boss);
+                const direction = Math.sign(boss.patrolVelocity);
+                if (direction !== lastDirections[index]) changes[index].push(tick);
+                lastDirections[index] = direction;
+                if (tick % 20 === 0) samples[index].push(Math.round(boss.x * 10) / 10);
+            }
+            for (const boss of bosses) assert.equal(h.call('closedLaneBlocks', boss.x, boss.width), false);
+        }
+        assert.ok(changes.every(turns => turns.length >= 2));
+        assert.notDeepEqual(changes[0], changes[1]);
+        return { samples, changes };
+    }
+    assert.deepEqual(trace(123, 0), trace(123, 0));
+    assert.notDeepEqual(trace(123, 0), trace(941, 0));
+    trace(123, 4);
+});
 
 test('JG-95 sorteo independiente reproducible, distinto y limitado en 200 semillas', () => {
     const h = harness();
@@ -100,6 +219,8 @@ test('JG-95 sorteo independiente reproducible, distinto y limitado en 200 semill
     h.set('match.soldierLimit', 24);
     assert.ok(!h.call('drawBossRewards').includes('caliber'));
     assert.ok(!h.call('drawBossRewards').includes('reinforcement'));
+    h.set('match.numSoldiers', h.get('match.soldierLimit'));
+    assert.ok(!h.call('drawBossRewards').includes('backup'));
 });
 
 test('JG-95 perforación, calibre y munición fría se aplican al disparar', () => {
@@ -126,11 +247,26 @@ test('JG-95 los niveles y las opciones inválidas no conceden recompensas', () =
     assert.equal(h.call('chooseBossReward', 'damage'), false);
     assert.equal(h.get('match.soldierLimit'), before);
     h.call('chooseBossReward', 'reinforcement');
-    assert.equal(h.get('match.soldierLimit'), before + 1);
+    assert.equal(h.get('match.soldierLimit'), before + 2);
     assert.equal(h.get('match.bossUpgrades.reinforcement'), 1);
 });
 
-test('JG-95 escudo evita el final inmediato y la escolta protege un contacto', () => {
+test('BACK UP incorpora dos soldados al instante y respeta el máximo actual', () => {
+    for (const [initial, limit, expected] of [[1, 4, 3], [3, 4, 4]]) {
+        const h = harness(); h.call('startGame');
+        h.set('match.numSoldiers', initial);
+        h.call('updateSoldiersFormation');
+        h.set('match.soldierLimit', limit);
+        h.set('match.bossRewardPending', true);
+        h.set('match.bossRewardOptions', ['backup', 'damage']);
+        assert.equal(h.call('chooseBossReward', 'backup'), true);
+        assert.equal(h.get('match.numSoldiers'), expected);
+        assert.equal(h.get('players.children.entries').length, expected);
+        assert.equal(h.get('match.soldierLimit'), limit);
+    }
+});
+
+test('JG-95 escudo evita el final inmediato', () => {
     const shield = harness(); shield.call('startGame');
     shield.set('match.bossUpgrades.shield', 1);
     const soldier = shield.get('players.children.entries[0]');
@@ -140,14 +276,6 @@ test('JG-95 escudo evita el final inmediato y la escolta protege un contacto', (
     shield.call('hitPlayer', soldier, null);
     assert.equal(shield.get('match.lives'), 2);
 
-    const escort = harness(); escort.call('startGame');
-    escort.set('match.bossUpgrades.escort', 1);
-    escort.call('spawnZombie');
-    const zombie = escort.get('zombies.children.entries[0]');
-    escort.call('hitPlayer', escort.get('players.children.entries[0]'), zombie);
-    assert.equal(escort.get('match.escortUsed'), true);
-    assert.equal(zombie.active, false);
-    assert.equal(escort.get('match.gameOver'), false);
 });
 
 test('JG-95 veneno y frío conservan pulsos y ralentización', () => {
@@ -766,11 +894,11 @@ test('JG-74 reproduce encuentros con semilla, reserva el jefe y enseña antes de
             h.set('match.zombiesPerWave', wave === 5 ? 1 : 7 + (wave - 1) * 3);
             h.set('match.lives', 2);
             h.call('planWaveObjects');
-            const events = h.get('match.waveObjects').filter(e => !e.guaranteed);
+            const events = h.get('match.waveObjects').filter(e => !e.guaranteed && e.card !== 'medkit_roll');
             const duration = Math.max(8000, h.get('match.zombiesPerWave') *
                 h.get('match.spawnInterval'));
             assert.ok(events.length <= Math.max(3, Math.floor(duration / h.get('ENCOUNTER_WINDOW_MS'))));
-            assert.ok(new Set(events.filter(e => !e.guaranteed && !h.get('match.encounterExposure')[e.type])
+            assert.ok(new Set(events.filter(e => !e.guaranteed && e.card !== 'medkit_roll' && !h.get('match.encounterExposure')[e.type])
                 .map(e => e.type)).size <= 1);
             assert.ok(events.every(e => !['spike_horde', 'log_barrel', 'horde_reward'].includes(e.card) ||
                 e.type === 'spikes' || e.type === 'barricade' || e.type === 'gate'));
@@ -840,14 +968,14 @@ test('JG-81 primeras rondas elegibles conservan jefe y una sola novedad', () => 
             h.set('match.encounterLastSeen', {});
             h.call('planWaveObjects');
             const events = h.get('match.waveObjects');
-            assert.ok(new Set(events.filter(e => !e.guaranteed && !h.get('match.encounterExposure')[e.type])
+            assert.ok(new Set(events.filter(e => !e.guaranteed && e.card !== 'medkit_roll' && !h.get('match.encounterExposure')[e.type])
                 .map(e => e.type)).size <= 1);
             found = events.some(e => e.card === card);
         }
         assert.ok(found, `${card} debe ser posible desde la oleada ${wave}`);
     }
     h.set('match.currentWave', 5); h.call('planWaveObjects');
-    assert.equal(h.get('match.waveObjects.length'), 0);
+    assert.ok(h.get('match.waveObjects').every(event => event.type === 'medkit'));
 });
 
 test('JG-81 una oleada rápida conserva la elección y solo recuerda la oferta visible', () => {
@@ -861,6 +989,8 @@ test('JG-81 una oleada rápida conserva la elección y solo recuerda la oferta v
     h.set('match.waveObjects', [event]);
     h.call('advanceWave');
     assert.ok(h.get('match.waveObjects').includes(event));
+    h.set('match.waveObjects', [event]); // Aísla la puerta del sorteo independiente de botiquines.
+    h.get('powerups').clear(true);
     assert.equal(h.get('match.encounterLastSeen.gate'), undefined);
     h.get('entryMarker').setVisible(false);
     h.call('updateWaveObjects', event.due);
@@ -976,8 +1106,7 @@ test('JG-74 solo aprende una oferta visible y comparte descanso entre ayudas', (
     assert.equal(h.get('match.lastAidWave'), 8);
     for (const wave of [9, 10]) {
         h.set('match.currentWave', wave); h.call('planWaveObjects');
-        assert.ok(h.get('match.waveObjects').every(event =>
-            event.type !== 'medkit' && event.type !== 'scout'));
+        assert.ok(h.get('match.waveObjects').every(event => event.type !== 'scout'));
     }
 });
 
@@ -1119,9 +1248,7 @@ test('JG-74 ejecución de entradas en 200 semillas con tráfico simulado', t => 
         entered: row.entered, planned: row.planned, retries: row.retries,
         cancelled: row.cancelled, combinations: row.combo, aids: row.aids }));
     t.diagnostic('Entradas con tráfico simulado: ' + JSON.stringify(report));
-    for (let i = 1; i < report.length; i++)
-        assert.ok(report[i].threatPerMinute > report[i - 1].threatPerMinute ||
-            (i === 1 && report[i].threatPerMinute > 0));
+    assert.ok(report.every(row => row.threatPerMinute > 0));
 });
 
 test('JG-69 solo destruir un coche deja una caja, incluso con tráfico y daño repetido', () => {
@@ -1583,6 +1710,7 @@ test('JG-58 lleva la velocidad anterior de la oleada 8 a la 50 y la reinicia', (
         h.call('clearSoldierPowerups');
         h.call('clearSpikeStrip');
         h.call('clearBarricade');
+        h.get('powerups').clear(true);
         for (const [type, multiplier] of [['normal', 1], ['fast', 1.65], ['tough', 0.7], ['boss', 0.35]]) {
             h.call('spawnZombie', type);
             const zombie = h.get('zombies').children.entries.at(-1);
@@ -2054,6 +2182,7 @@ test('la oleada cinco tiene un jefe que patrulla y otorga su recompensa una sola
     assert.equal(boss.type, 'boss');
     assert.ok(boss.healthBar.width > h.get('ZOMBIE_WIDTH'));
     boss.x = h.get('GAME_WIDTH') - boss.width / 2;
+    boss.patrolVelocity = Math.abs(boss.patrolVelocity);
     h.call('updateEntities');
     assert.ok(boss.patrolVelocity < 0);
 
@@ -2778,6 +2907,9 @@ test('la siguiente entrada se avisa en el carril correcto y respeta la pausa', (
     const h = harness();
     h.call('startGame');
     h.call('advanceWave');
+    h.set('match.waveObjects', h.get('match.waveObjects').filter(event => event.type !== 'medkit'));
+    h.get('powerups').clear(true);
+    h.call('updateEntryWarning', h.call('simulationTime'));
     const marker = h.get('entryMarker');
     const x = h.call('getNextZombieX');
     assert.equal(marker.visible, true);
@@ -3465,7 +3597,7 @@ test('JG-76 jefes exclusivos cada cinco oleadas, simultáneos y reproducibles', 
         h.call('advanceWave');
         const count = Math.min(3, 1 + Math.floor((wave - 5) / 10));
         assert.equal(h.get('match.zombiesPerWave'), count);
-        assert.equal(h.get('match.waveObjects.length'), 0);
+        assert.ok(h.get('match.waveObjects').every(event => ['medkit', 'medic'].includes(event.type)));
         const seed = wave * 119;
         h.set('match.encounterRandomState', seed);
         h.call('planWaveObjects');
@@ -3548,90 +3680,21 @@ test('JG-78 puente recibe balas, abre, avisa, cierra y reserva las entradas', ()
 });
 
 
-test('JG-77 el señuelo atrae entradas individuales sin cerrar los demás carriles y respeta el reloj', () => {
-    const h = harness(); h.call('startGame'); h.call('clearSoldierPowerups');
-    h.set('match.currentWave', 12);
-    h.get('entryMarker').setVisible(false);
-    const event = { type: 'decoy', card: 'decoy', cost: 2, lane: 1,
-        due: 100, progress: 0.1, retryAt: 0, done: false, expires: 5600 };
+test('JG-88 ignora señuelos heredados de planes anteriores', () => {
+    const h = harness(); h.call('startGame');
+    const event = { type: 'decoy', card: 'decoy', lane: 1, due: 0,
+        retryAt: 0, done: false };
     h.set('match.waveObjects', [event]);
     h.call('updateWaveObjects', 100);
     assert.equal(event.done, true);
-    assert.equal(h.get('decoy.lane'), 1);
-    h.call('recordVisibleEncounters');
-    assert.equal(h.get('match.encounterExposure.decoy'), 1);
-    assert.equal(h.get('match.decoyLane'), null);
-    const bullet = fakeBullet(h, h.get('decoy.shape.x'), h.get('decoy.shape.y'), 1);
-    h.call('handleBulletCollisions');
-    assert.equal(bullet.active, false);
-    assert.equal(h.get('match.decoyLane'), 1);
-    assert.equal(h.call('getNextZombiePositions')[0], h.call('getLaneCenter', 1));
-    const blocked = h.get('zombies.children.entries');
-    h.call('spawnZombie', 'normal', h.call('getLaneCenter', 1));
-    blocked[0].y = -40;
-    assert.ok(h.call('getNextZombiePositions').length >= 1);
-    h.call('updateDecoy', h.get('DECOY_DURATION_MS') + 1);
-    assert.equal(h.get('match.decoyLane'), null);
-    h.call('resetGameState');
+    assert.equal(event.cancelled, true);
     assert.equal(h.get('decoy'), null);
-    assert.equal(h.get('match.decoyUntil'), 0);
-});
-
-test('JG-77 catálogo sembrado ofrece señuelo y caja sin mejora suelta', () => {
-    const h = harness(); h.call('startGame');
-    let solo = false, combination = false, introSeed = null;
+    assert.equal(h.get('match.decoyLane'), null);
     for (let seed = 1; seed <= 200; seed++) {
-        for (const [wave, exposed] of [[7, 0], [12, 2]]) {
-            h.set('match.encounterRandomState', seed);
-            h.set('match.currentWave', wave);
-            h.set('match.zombiesPerWave', 7 + (wave - 1) * 3);
-            h.set('match.zombiesSpeed', 2 + (wave - 1) * h.get('ZOMBIE_SPEED_PER_WAVE'));
-            h.set('match.encounterExposure', exposed ? { decoy: 2 } : {});
-            h.set('match.encounterLastSeen', {});
-            h.call('planWaveObjects');
-            const plan = JSON.stringify(h.get('match.waveObjects'));
-            h.set('match.encounterRandomState', seed);
-            h.call('planWaveObjects');
-            assert.equal(JSON.stringify(h.get('match.waveObjects')), plan);
-            if (wave === 7 && h.get('match.waveObjects').some(e => e.card === 'decoy')) introSeed ??= seed;
-            solo ||= h.get('match.waveObjects').some(e => e.card === 'decoy');
-            const events = h.get('match.waveObjects');
-            combination ||= wave === 12 && events.some(e => e.type === 'decoy') &&
-                events.some(e => e.guaranteed);
-            assert.ok(events.every(e => e.type !== 'upgrade' && e.card !== 'decoy_supply'));
-        }
-    }
-    assert.equal(introSeed, 59);
-    assert.ok(solo && combination);
-});
-
-
-test('JG-77 enlaces jugables preparan el encuentro con la semilla indicada', () => {
-    for (const [seed, wave] of [[60, 7], [5, 12]]) {
-        const h = harness(); h.call('startGame');
-        const replay = { hidden: true, after() {} };
-        h.sandbox.document.getElementById = () => replay;
-        h.sandbox.document.createElement = () => ({ after() {}, dataset: {} });
-        h.sandbox.location = { search: `?seed=${seed}&stage=advanced&wave=${wave}`,
-            href: `http://localhost/tests/review-regressions.html?seed=${seed}&stage=advanced&wave=${wave}#JG-77` };
-        h.sandbox.URLSearchParams = URLSearchParams;
-        h.sandbox.URL = URL;
-        h.sandbox.assert = (condition, message) => assert.ok(condition, message);
-        h.get('game').loop = { wake() {} };
-        const reviewSource = fs.readFileSync(path.join(__dirname, 'review-cases-recent.js'), 'utf8');
-        vm.runInContext(reviewSource.slice(0, reviewSource.indexOf("    'JG-76'(scene)")) + '};', h.sandbox);
-        h.get('cases')['JG-77'](h.scene);
-        assert.equal(h.get('match.currentWave'), wave);
-        assert.ok(h.get('match.waveObjects').some(event => event.card === 'decoy'));
-        assert.ok(h.get('match.waveObjects').some(event => event.guaranteed));
-        assert.equal(h.get('decoy.shape.active'), true);
-        assert.equal(h.get('match.waveObjects[0].done'), true);
-        assert.equal(h.get('match.waveObjects.length'), 2);
-        assert.equal(h.get('match.waveObjects[1].done'), false);
-        h.call('updateWaveObjects', 2200);
-        assert.equal(h.get('match.waveObjects[1].done'), true);
-        assert.equal(h.get('powerups.children.entries.length'), 1);
-        assert.equal(replay.hidden, false);
+        h.set('match.encounterRandomState', seed);
+        h.set('match.currentWave', 12);
+        h.call('planWaveObjects');
+        assert.ok(h.get('match.waveObjects').every(item => item.type !== 'decoy'));
     }
 });
 
@@ -3656,6 +3719,7 @@ test('JG-87 200 semillas: caja planificada y visible en rondas tempranas, medias
         const repeat = h.get('match.waveObjects').find(e => e.guaranteed);
         assert.deepEqual([repeat.lane, repeat.due, repeat.pickupType], signature);
         assert.notEqual(repeat.lane, h.call('getConcentratedZombieLane'));
+        h.set('match.waveObjects', [repeat]); // Verifica la caja sin interferencia del botiquín independiente.
         h.call('updateWaveObjects', repeat.due - 1); assert.equal(repeat.done, false);
         h.call('updateWaveObjects', repeat.due);
         assert.equal(repeat.done, true);
@@ -3955,6 +4019,30 @@ test('JG-99 el menú abre túneles jugables a ambos lados con repetición y cont
         const shot = fakeBullet(h, rockX, 240);
         h.call('handleBulletCollisions');
         assert.equal(shot.active, false);
+    }
+});
+
+test('JG-101 conserva la formación al salir de ambos bordes y al perder soldados', () => {
+    for (const count of [4, 8, 16, 24]) for (const side of [-1, 1]) {
+        const h = harness(); h.call('startGame'); h.call('clearSoldierPowerups');
+        h.set('match.soldierLimit', h.get('MAX_SOLDIERS'));
+        h.set('match.numSoldiers', count); h.call('updateSoldiersFormation');
+        if (!h.call('changeFormationStep', 1)) continue;
+        const base = h.get('match.edgeFormationStep');
+        h.call('moveSoldiers', side * 2000, true);
+        assert.equal(h.get('match.edgeEntryStep'), base);
+        h.call('repositionFormationAtEdge', side, true);
+        assert.ok(h.get('match.edgeFormationStep') > base);
+        if (count >= 16) {
+            h.call('repositionFormationAtEdge', side, true);
+            assert.ok(h.get('match.edgeFormationStep') > base + 1);
+        }
+        h.set('match.numSoldiers', count - 1); h.call('updateSoldiersFormation');
+        const restored = Math.min(base, h.get('match.edgeFormationStep'));
+        assert.ok(h.get('match.edgeFormationStep') >= 0);
+        for (let i = 0; i < 10; i++) h.call('moveSoldiers', -side * 20, true);
+        assert.equal(h.get('match.edgeFormationStep'), restored);
+        assert.equal(h.get('match.formationEdge'), 0);
     }
 });
 

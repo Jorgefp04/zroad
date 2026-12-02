@@ -207,6 +207,7 @@ function changeFormationStep(direction) {
     if (!applyFormationSlots(soldiers, slots)) return false;
     if (rear) showFormationHint.call(this, rear, slots);
     match.edgeFormationStep = step;
+    match.edgeEntryStep = step; // Un cambio voluntario pasa a ser la nueva formación de base.
     match.edgeOpeningStep = 0;
     match.edgeHoldStartedAt = null;
     if (!step) match.formationEdge = 0;
@@ -219,7 +220,8 @@ function moveSoldiers(deltaX, freshAttempt = false, allowHold = false) {
     if (deltaX === 0) return;
     const soldiers = players.children.entries;
     if (!soldiers.length) return;
-    if (match.edgeFormationStep && Math.sign(deltaX) === -match.formationEdge) {
+    if (match.edgeFormationStep > match.edgeEntryStep &&
+        Math.sign(deltaX) === -match.formationEdge) {
         unfoldFormationAtEdge(soldiers, freshAttempt, allowHold);
         return;
     }
@@ -254,6 +256,7 @@ function repositionFormationAtEdge(direction, freshAttempt, allowHold, holdMs) {
 
     if (atEdge !== match.formationEdge) {
         match.formationEdge = atEdge;
+        match.edgeEntryStep = match.edgeFormationStep;
         match.edgeHoldStartedAt = null;
     }
     match.edgeFormationCenter = center;
@@ -285,13 +288,13 @@ function unfoldFormationAtEdge(soldiers, freshAttempt, allowHold) {
         EDGE_HOLD_MS - Math.max(0, match.edgeOpeningStep - 1) * EDGE_HOLD_REDUCTION_MS);
     const held = allowHold && simulationTime() - match.edgeHoldStartedAt >= interval;
     if (match.edgeOpeningStep && !freshAttempt && !held) return;
-    const step = match.edgeFormationStep - 1;
+    const step = Math.max(match.edgeEntryStep, match.edgeFormationStep - 1);
     const slots = getFormationSlots(soldiers.length, 0, match.formationEdge, step);
     if (!applyFormationSlots(soldiers, slots)) return;
     match.edgeFormationStep = step;
     match.edgeOpeningStep++;
     match.edgeHoldStartedAt = allowHold ? simulationTime() : null;
-    if (!step) {
+    if (step <= match.edgeEntryStep) {
         match.formationEdge = 0;
         match.edgeFormationCenter = null;
         match.edgeOpeningStep = 0;
@@ -300,7 +303,8 @@ function unfoldFormationAtEdge(soldiers, freshAttempt, allowHold) {
 
 function expandFormationAwayFromEdge(soldiers, center, direction, openingDistance = SOLDIER_SPACING) {
     const spacing = SOLDIER_SPACING;
-    while (match.edgeFormationStep > 0 && (center - match.edgeFormationCenter) * direction >= openingDistance - 1e-6) {
+    while (match.edgeFormationStep > match.edgeEntryStep &&
+        (center - match.edgeFormationCenter) * direction >= openingDistance - 1e-6) {
         const step = match.edgeFormationStep - 1;
         const [front] = getFormationRows(soldiers.length, step);
         const halfWidth = ((front - 1) * spacing + PLAYER_WIDTH) / 2;
@@ -311,7 +315,7 @@ function expandFormationAwayFromEdge(soldiers, center, direction, openingDistanc
         match.edgeFormationStep = step;
         match.edgeFormationCenter += direction * openingDistance;
     }
-    if (!match.edgeFormationStep) {
+    if (match.edgeFormationStep <= match.edgeEntryStep) {
         match.formationEdge = 0;
         match.edgeFormationCenter = null;
     }

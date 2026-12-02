@@ -243,8 +243,7 @@ function updateSoldierCountDisplay() {
         powerupText?.setText('ADRENALINA +50%');
     }
     match.previousSoldiers = match.numSoldiers;
-    soldiersText.setText('Soldiers: ' + match.numSoldiers + ' / ' + match.soldierLimit +
-        (match.bossUpgrades.escort && !match.escortUsed && !isBossWave() ? ' [S]' : ''));
+    soldiersText.setText('Soldiers: ' + match.numSoldiers + ' / ' + match.soldierLimit);
     soldierPowerups.forEach(updateGateDisplay);
 }
 

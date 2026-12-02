@@ -315,7 +315,17 @@ function activateClosedLane(lane) {
     for (const entity of [...zombies.children.entries, ...powerups.children.entries]) {
         if (!entity.active || !closedLaneBlocks(entity.x, entity.width)) continue;
         entity.body.reset(safeX(entity.width), entity.y);
-        if (entity.type === 'boss') entity.patrolCenter = entity.x;
+    }
+    const activeBosses = zombies.children.entries.filter(entity => entity.active && entity.type === 'boss')
+        .sort((a, b) => a.bossIndex - b.bossIndex);
+    if (activeBosses.length) {
+        const bounds = getRoadBounds(activeBosses[0].y, activeBosses[0].height);
+        const spacing = activeBosses[0].width + TRAFFIC_GAP + 8;
+        const middle = (bounds.left + bounds.right) / 2;
+        activeBosses.forEach((boss, index) => {
+            boss.x = Phaser.Math.Clamp(middle + (index - (activeBosses.length - 1) / 2) * spacing,
+                bounds.left + boss.width / 2, bounds.right - boss.width / 2);
+        });
     }
     for (const gate of soldierPowerups) {
         if (!closedLaneBlocks(gate.circle.x, gate.circle.width)) continue;
