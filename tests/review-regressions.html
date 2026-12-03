@@ -26,6 +26,8 @@
     <p>De la prueba más reciente a la más antigua. Las fechas indican la última actualización
         registrada en Kanvas, en horario de Madrid.</p>
     <ol id="reviewCases">
+        <li><time datetime="2026-12-03T12:50:44Z">03/12/2026 13:50:44</time> - <a href="#JG-111">JG-111 - Puente renovable</a>. Abre el primero con 5 impactos: cada disparo posterior añade 0,2 s, hasta 4 s restantes. Pulsa Siguiente puente para comprobar 6, 7... impactos; pausa y repite.</li>
+        <li><time datetime="2026-12-03T12:27:21Z">03/12/2026 13:27:21</time> - JG-90 - <a href="?gate=lethal#JG-90">Puerta letal</a> - <a href="?gate=gain#JG-90">Puerta favorable</a>. Comprueba la cifra de soldados en la puerta sin el texto GAME OVER; recoge, pausa y repite.</li>
         <li><time datetime="2026-12-02T20:49:17Z">02/12/2026 21:49:17</time> · <a href="?seed=106&amp;stage=advanced&amp;wave=5#JG-106">JG-106 · Jefe 5</a> · <a href="?seed=106&amp;stage=advanced&amp;wave=25#JG-106">Jefe 25</a>. Observa giros con la misma semilla, cierra un lateral, esquiva, pausa y repite.</li>
         <li><time datetime="2026-12-02T20:49:17Z">02/12/2026 21:49:17</time> · <a href="?seed=108&amp;stage=advanced&amp;wave=12#JG-105">JG-105 · Botiquín al matar médico</a> · <a href="?seed=106&amp;stage=advanced&amp;wave=25#JG-105">Médico con jefe</a> · <a href="?seed=105&amp;stage=advanced&amp;wave=12#JG-105">Sin botiquín</a>. Muévete para priorizar al médico verde; pausa y repite.</li>
         <li><time datetime="2026-12-02T20:37:33Z">02/12/2026 21:37:33</time> · <a href="?seed=107&amp;wave=1#JG-107">JG-107 · Botiquín primera ronda</a> · <a href="?seed=107&amp;stage=advanced&amp;wave=20#JG-107">Ronda 20</a>; pausa y repite.</li>
@@ -47,7 +49,6 @@
         <li><time datetime="2026-11-27T12:31:39Z">27/11/2026 13:31:39</time> · <a href="#JG-85">JG-85 · Conos y ruedas continuos</a>. Apunta o esquiva, observa la reposición, pausa y repite.</li>
         <li><time datetime="2026-11-27T12:25:38Z">27/11/2026 13:25:38</time> · <a href="#JG-24">JG-24 · Aviso del jefe, pausa y vuelta al aviso normal</a></li>
         <li><time datetime="2026-11-27T12:23:42Z">27/11/2026 13:23:42</time> · PO-35 / JG-28 · <a href="#JG-28">Aviso del jefe durante 2 segundos</a>. Muévete durante el aviso, pausa, observa la entrada y patrulla del jefe y repite.</li>
-        <li><time datetime="2026-11-27T12:18:20Z">27/11/2026 13:18:20</time> · JG-78 · <a href="#JG-78">Puente temporal activado con disparos</a>. Abre, cruza, abandona el carril antes del cierre y repite; teclado o arrastre.</li>
         <li><time datetime="2026-11-27T12:10:10Z">27/11/2026 13:10:10</time> · <a href="../index.html">PO-34 · Sonido activado y ajustes en inicio/pausa</a>. Comprueba Motion y FX en START, juega y pulsa Esc: se muestran otra vez y se ocultan al continuar. M alterna el sonido.</li>
         <li><time datetime="2026-11-26T20:07:34Z">26/11/2026 21:07:34</time> · JG-76 · <a href="?seed=76&amp;stage=advanced&amp;wave=5#JG-76">Primer jefe</a> · <a href="?seed=76&amp;stage=advanced&amp;wave=15#JG-76">Dos jefes</a> · <a href="?seed=77&amp;stage=advanced&amp;wave=25#JG-76">Tres jefes</a>. Mueve la formación, esquiva los disparos y repite la semilla.</li>
         <li><time datetime="2026-11-26T19:28:25Z">26/11/2026 20:28:25</time> · JG-81 · <a href="?seed=48&amp;stage=advanced&amp;wave=3#JG-81">Pinchos desde la 3</a> · <a href="?seed=51&amp;stage=advanced&amp;wave=4#JG-81">Barricadas desde la 4</a> · <a href="?seed=54&amp;stage=advanced&amp;wave=6#JG-81">Carretera desde la 6 y transición rápida</a>. Juega, pulsa «Terminar pronto esta oleada» y comprueba que sigue pendiente.</li>
@@ -444,7 +445,7 @@ async function run() {
     }
     scene.input.keyboard.emit('keydown-ENTER');
     assert(match.gameStarted, 'La partida no inició.');
-    if (!['PO-37', 'JG-94', 'JG-95', 'JG-89', 'JG-78', 'JG-74', 'JG-75', 'JG-79', 'JG-81', 'JG-76', 'JG-77', 'JG-86', 'JG-88', 'JG-99', 'JG-93'].includes(id) && !soldierPowerups.length)
+    if (!['PO-37', 'JG-94', 'JG-95', 'JG-89', 'JG-90', 'JG-78', 'JG-111', 'JG-74', 'JG-75', 'JG-79', 'JG-81', 'JG-76', 'JG-77', 'JG-86', 'JG-88', 'JG-99', 'JG-93'].includes(id) && !soldierPowerups.length)
         spawnSoldierPowerup.call(scene);
     const detail = await cases[id](scene);
     result.textContent = 'PASS: ' + id + ' · Phaser ' + Phaser.VERSION + (detail ? '\n' + detail : '');

@@ -2239,7 +2239,8 @@ test('una puerta negativa acepta todos los impactos aunque ya de varios refuerzo
     h.call('startGame'); h.call('spawnSoldierPowerup');
     const gate = h.get('soldierPowerups[0]');
     assert.ok(gate.value < -1);
-    assert.match(gate.text.text, /GAME OVER/);
+    assert.match(gate.text.text, /^-\d+\nGET -1$/);
+    assert.doesNotMatch(gate.text.text, /GAME OVER/);
     const needed = -gate.value + 5;
     for (let shot = 0; shot < needed; shot++) {
         const bullet = fakeBullet(h, gate.circle.x, gate.circle.y);
@@ -2249,6 +2250,59 @@ test('una puerta negativa acepta todos los impactos aunque ya de varios refuerzo
     assert.equal(gate.value, 5);
     h.call('collectSoldierPowerup', gate);
     assert.equal(h.get('match.numSoldiers'), 4);
+});
+
+test('JG-90 puerta letal muestra la pérdida numérica y conserva el fin de partida', () => {
+    for (const count of [1, 2, 4, 8]) {
+        const h = harness(); h.call('startGame');
+        h.set('match.soldierLimit', Math.max(4, count));
+        h.set('match.numSoldiers', count);
+        h.call('updateSoldiersFormation');
+        h.call('spawnSoldierPowerup', 2, h.get('GATE_WIDTHS[0]'));
+        const gate = h.get('soldierPowerups[0]');
+        assert.ok(gate);
+        gate.value = -count - 2;
+        h.call('updateGateDisplay', gate);
+        assert.equal(gate.text.text, `${gate.value}\nGET -${count}`);
+        assert.doesNotMatch(gate.text.text, /GAME OVER/);
+        h.call('collectSoldierPowerup', gate);
+        assert.equal(h.get('match.gameOver'), true);
+        assert.equal(h.get('match.numSoldiers'), 0);
+    }
+});
+
+test('JG-90 escenarios jugables muestran puerta favorable y letal con pausa y repetición', () => {
+    const source = fs.readFileSync(path.join(__dirname, 'review-cases-recent.js'), 'utf8');
+    const menu = fs.readFileSync(path.join(__dirname, 'review-regressions.html'), 'utf8');
+    for (const kind of ['lethal', 'gain']) {
+        const h = harness(); h.call('startGame');
+        const replay = { hidden: true };
+        h.sandbox.document.getElementById = id => id === 'replay' ? replay : null;
+        h.sandbox.location = { search: `?gate=${kind}`, reload() {} };
+        h.sandbox.URLSearchParams = URLSearchParams;
+        h.sandbox.assert = (condition, message) => assert.ok(condition, message);
+        h.get('game').loop = { wake() {} };
+        vm.runInContext(source.slice(0, source.indexOf("    'JG-76'(scene)")) + '};', h.sandbox);
+        h.get('cases')['JG-90'](h.scene);
+        const gate = h.get('soldierPowerups[0]');
+        assert.ok(gate);
+        assert.doesNotMatch(gate.text.text, /GAME OVER/);
+        assert.match(menu, new RegExp(`gate=${kind}#JG-90`));
+        assert.equal(replay.hidden, false);
+        assert.equal(typeof replay.onclick, 'function');
+        assert.ok(h.scene.input.keyboard.count('keydown-ESC') > 0);
+        if (kind === 'lethal') {
+            assert.equal(h.get('match.numSoldiers'), 4);
+            assert.match(gate.text.text, /GET -4/);
+            h.call('collectSoldierPowerup', gate);
+            assert.equal(h.get('match.gameOver'), true);
+        } else {
+            assert.equal(h.get('match.numSoldiers'), 2);
+            h.call('collectSoldierPowerup', gate);
+            assert.equal(h.get('match.numSoldiers'), 4);
+            assert.equal(h.get('match.gameOver'), false);
+        }
+    }
 });
 
 test('las puertas salen mas negativas al aumentar el grupo o acelerar su disparo', () => {
@@ -3658,7 +3712,7 @@ test('JG-78 puente recibe balas, abre, avisa, cierra y reserva las entradas', ()
     assert.equal(h.call('roadBlocksEntry', entry), true);
     assert.equal(h.call('roadBlocksSweep', entry), true);
     assert.equal(h.call('roadBlocksSweep', { ...entry, x: 52 }), false);
-    for (let hit = 0; hit < 3; hit++) {
+    for (let hit = 0; hit < h.get('roadSection.bridgeMaxHealth'); hit++) {
         h.call('shootBulletFrom', h.get('players.children.entries[0]'));
         h.get('bullets.children.entries.at(-1)').setPosition(260, 540);
         h.call('handleBulletCollisions');
@@ -3677,6 +3731,141 @@ test('JG-78 puente recibe balas, abre, avisa, cierra y reserva las entradas', ()
     assert.equal(h.call('getBridgeTarget'), null);
     h.call('resetGameState');
     assert.equal(h.get('roadSection'), null);
+});
+
+test('JG-111 disparar mientras está abierto renueva el plazo repetidamente y el puente cierra si se deja de disparar', () => {
+    const h = harness();
+    h.call('spawnRoadSection', 'bridge', 2);
+    h.set('roadSection.y', 350);
+    const shootMechanism = () => {
+        const target = h.call('getBridgeTarget');
+        assert.ok(target);
+        h.call('shootBulletFrom', h.get('players.children.entries[0]'));
+        h.get('bullets.children.entries.at(-1)').setPosition(target.x, target.y);
+        h.call('handleBulletCollisions');
+        assert.equal(h.get('bullets.children.entries.length'), 0);
+    };
+    for (let shot = 0; shot < h.get('roadSection.bridgeMaxHealth'); shot++) shootMechanism();
+    assert.equal(h.get('roadSection.bridgeState'), 'open');
+    const target = h.call('getBridgeTarget');
+    assert.equal(target.width, h.get('BRIDGE_RENEW_TARGET_WIDTH'));
+    assert.equal(target.y, h.get('roadSection.y - roadSection.height / 2 + BRIDGE_TARGET_HEIGHT / 2'));
+    assert.ok(target.x > h.get('(roadSection.left + roadSection.right) / 2'));
+    assert.equal(h.call('roadBlocksSweep', { x: target.x, y: target.y,
+        width: 25, height: 37 }), false, 'el interruptor no bloquea a los soldados');
+    const freeShot = fakeBullet(h, h.get('(roadSection.left + roadSection.right) / 2'), target.y);
+    h.call('handleBulletCollisions');
+    assert.equal(freeShot.active, true, 'el interruptor lateral deja libres las balas del centro');
+    freeShot.destroy();
+    const initialDeadline = h.get('roadSection.bridgeClosesAt');
+    shootMechanism();
+    assert.equal(h.get('roadSection.bridgeClosesAt'), initialDeadline,
+        'no se acumula tiempo por encima de los 4 segundos iniciales');
+    h.set('match.simulationTick', h.get('SIMULATION_HZ / 10'));
+    shootMechanism();
+    assert.equal(h.get('roadSection.bridgeClosesAt'), initialDeadline + 100,
+        'con 3,9 s restantes solo caben 0,1 s adicionales');
+    h.set('match.simulationTick', h.get('SIMULATION_HZ'));
+    const uncappedDeadline = h.get('roadSection.bridgeClosesAt');
+    shootMechanism();
+    assert.equal(h.get('roadSection.bridgeClosesAt'), uncappedDeadline + h.get('BRIDGE_HIT_EXTENSION_MS'));
+    assert.ok(h.get('roadSection.bridgeClosesAt') - h.call('simulationTime') < h.get('BRIDGE_OPEN_MS'));
+    for (let renewal = 0; renewal < 2; renewal++) {
+        const deadline = h.get('roadSection.bridgeClosesAt');
+        h.set('match.simulationTick', (deadline - h.get('BRIDGE_WARNING_MS')) /
+            h.get('SIMULATION_STEP_MS'));
+        h.call('updateRoadSection', h.call('simulationTime'));
+        assert.match(h.get('roadSection.marker.text'), /CLOSING!/);
+        shootMechanism();
+        assert.equal(h.get('roadSection.bridgeClosesAt'), deadline + h.get('BRIDGE_HIT_EXTENSION_MS'));
+        assert.ok(h.get('roadSection.bridgeClosesAt') - h.call('simulationTime') <= h.get('BRIDGE_OPEN_MS'));
+        assert.ok(h.get('roadSection.bridgeClosesAt') > deadline);
+        assert.match(h.get('roadSection.marker.text'), /BRIDGE OPEN/);
+        assert.equal(h.get('roadSection.bridgeState'), 'open');
+        assert.equal(h.call('roadBlocksEntry', { x: 260, y: 350, width: 25, height: 25, speed: 3 }), true);
+    }
+    const deadline = h.get('roadSection.bridgeClosesAt');
+    h.set('match.pausedAt', h.call('simulationTime'));
+    h.call('update', 0, 1000);
+    assert.equal(h.get('roadSection.bridgeClosesAt'), deadline);
+    assert.ok(h.call('simulationTime') < deadline);
+    h.set('match.pausedAt', null);
+    h.set('match.simulationTick', deadline / h.get('SIMULATION_STEP_MS'));
+    h.call('updateRoadSection', h.call('simulationTime'));
+    assert.equal(h.get('roadSection.bridgeState'), 'closed');
+    assert.equal(h.call('getBridgeTarget'), null);
+    h.call('resetGameState');
+    assert.equal(h.get('roadSection'), null);
+});
+
+test('JG-111 cada puente real exige un impacto más y el cierre llega mientras sigue visible', () => {
+    const h = harness();
+    assert.ok(h.get('BRIDGE_OPEN_MS') <
+        (h.get('GAME_HEIGHT') + h.get('ROAD_SECTION_HEIGHT / 2')) /
+        h.get('SOLDIER_POWERUP_SPEED') * h.get('SIMULATION_STEP_MS'));
+    assert.equal(h.get('match.bridgesSpawned'), 0);
+    for (let index = 0; index < 3; index++) {
+        assert.equal(h.call('spawnRoadSection', 'bridge', 2), true);
+        assert.equal(h.get('roadSection.bridgeMaxHealth'), 5 + index);
+        assert.equal(h.get('roadSection.bridgeHealth'), 5 + index);
+        assert.match(h.get('roadSection.marker.text'), new RegExp(`${5 + index}/${5 + index}`));
+        assert.equal(h.call('spawnRoadSection', 'bridge', 2), false);
+        assert.equal(h.get('match.bridgesSpawned'), index + 1);
+        h.call('clearRoadSection');
+        h.call('spawnRoadSection', 'cut', 2);
+        assert.equal(h.get('match.bridgesSpawned'), index + 1);
+        h.call('clearRoadSection');
+    }
+    h.call('resetGameState');
+    assert.equal(h.get('match.bridgesSpawned'), 0);
+    h.call('spawnRoadSection', 'bridge', 2);
+    assert.equal(h.get('roadSection.bridgeMaxHealth'), 5);
+});
+
+test('JG-111 escenario jugable desplaza el puente continuamente con controles y repetición', () => {
+    const source = fs.readFileSync(path.join(__dirname, 'review-cases-recent.js'), 'utf8');
+    const menu = fs.readFileSync(path.join(__dirname, 'review-regressions.html'), 'utf8');
+    const h = harness(); h.call('startGame');
+    const next = {};
+    const replay = { hidden: true, after(button) { assert.equal(button, next); } };
+    h.sandbox.document.getElementById = () => replay;
+    h.sandbox.document.createElement = () => next;
+    h.sandbox.location = { search: '', href: 'http://localhost/tests/review-regressions.html#JG-111' };
+    h.get('game').loop = { wake() {} };
+    vm.runInContext(source.slice(0, source.indexOf("    'JG-76'(scene)")) + '};', h.sandbox);
+    h.get('cases')['JG-111'](h.scene);
+    assert.match(menu, /href="#JG-111"/);
+    assert.equal(h.get('roadSection.kind'), 'bridge');
+    assert.equal(h.get('match.lastSpawn'), Infinity);
+    assert.equal(replay.hidden, false);
+    assert.equal(typeof replay.onclick, 'function');
+    assert.equal(h.get('match.gameOver'), false);
+    assert.equal(h.get('roadSection.y'), 0);
+    assert.equal(h.call('getBridgeTarget').y, 190);
+    assert.equal(h.get('roadSection.marker.visible'), true);
+    assert.ok(h.get('roadSection.marker.y') > h.call('getBridgeTarget').y +
+        h.get('BRIDGE_TARGET_HEIGHT / 2'));
+    assert.match(h.get('roadSection.marker.text'), /SHOOT BRIDGE: 5\/5/);
+    const firstHit = fakeBullet(h, h.call('getBridgeTarget').x, h.call('getBridgeTarget').y);
+    h.call('handleBulletCollisions');
+    assert.equal(firstHit.active, false);
+    assert.match(h.get('roadSection.marker.text'), /SHOOT BRIDGE: 4\/5/);
+    assert.equal(next.textContent, 'Siguiente puente');
+    for (const health of [6, 7]) {
+        next.onclick();
+        assert.equal(h.get('roadSection.bridgeHealth'), health);
+        assert.equal(h.get('roadSection.y'), 0);
+        assert.match(h.get('roadSection.marker.text'), new RegExp(`${health}/${health}`));
+    }
+    h.set('roadSection.bridgeState', 'open');
+    h.set('roadSection.bridgeHealth', 0);
+    h.set('roadSection.bridgeClosesAt', h.get('BRIDGE_OPEN_MS'));
+    const startY = h.get('roadSection.y');
+    for (let frame = 0; frame < 10; frame++) h.call('updateRoadSection', h.call('simulationTime'));
+    assert.equal(h.get('roadSection.y'), startY + 10 * h.get('SOLDIER_POWERUP_SPEED'));
+    assert.equal(h.call('getBridgeTarget').y,
+        h.get('roadSection.y - roadSection.height / 2 + BRIDGE_TARGET_HEIGHT / 2'));
+    assert.equal(h.get('match.gameOver'), false);
 });
 
 

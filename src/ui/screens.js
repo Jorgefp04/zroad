@@ -252,7 +252,7 @@ function updateGateDisplay(gate) {
     const remaining = getSoldierCountAfterGate(gate);
     const change = remaining - match.numSoldiers;
     const effective = change > 0 ? '+' + change : String(change);
-    const effect = remaining === 0 ? 'GAME OVER' : change === 0 ? 'NO CHANGE' : 'GET ' + effective;
+    const effect = change === 0 ? 'NO CHANGE' : 'GET ' + effective;
     gate.text.setText(value + '\n' + effect);
     const color = gate.value < 0 ? 0x8d2d43 : gate.value === 0 ? 0x625130 : 0x145b54;
     gate.circle.setFillStyle(remaining === 0 ? 0x761d35 : change === 0 ? 0x435261 : color)

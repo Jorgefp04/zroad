@@ -245,9 +245,18 @@ function drawRoadSection() {
                 art.fillStyle(0x526b69).fillRect(left + 3, top, right - left - 6, height);
                 for (let offset = 0; offset < height; offset += 24)
                     art.lineStyle(2, color).lineBetween(left + 3, top + offset, right - 3, top + offset);
+                // Interruptor estrecho en el extremo posterior; el centro queda libre.
+                art.fillStyle(0x102e32).fillRect(right - BRIDGE_RENEW_TARGET_WIDTH - 5,
+                    top + 2, BRIDGE_RENEW_TARGET_WIDTH + 4, BRIDGE_TARGET_HEIGHT + 4);
+                art.fillStyle(color).fillRect(right - BRIDGE_RENEW_TARGET_WIDTH - 3,
+                    top, BRIDGE_RENEW_TARGET_WIDTH, BRIDGE_TARGET_HEIGHT);
             } else if (roadSection.bridgeState === 'folded') {
                 art.fillStyle(color).fillRect(left, bottom - BRIDGE_TARGET_HEIGHT / 2,
                     right - left, BRIDGE_TARGET_HEIGHT);
+                const healthWidth = right - left - 12;
+                art.fillStyle(0x383c41).fillRect(left + 6, bottom - 4, healthWidth, 5);
+                art.fillStyle(0xffe6a3).fillRect(left + 6, bottom - 4,
+                    healthWidth * roadSection.bridgeHealth / roadSection.bridgeMaxHealth, 5);
             }
         }
     }
@@ -285,13 +294,15 @@ function drawRoadSection() {
     if (kind === 'bridge') {
         const remaining = roadSection.bridgeClosesAt - simulationTime();
         marker.setText(roadSection.bridgeState === 'folded'
-            ? `SHOOT BRIDGE: ${roadSection.bridgeHealth} ↓`
+            ? `SHOOT BRIDGE: ${roadSection.bridgeHealth}/${roadSection.bridgeMaxHealth} ↓`
             : roadSection.bridgeState === 'closed' ? 'BRIDGE CLOSED ↓'
-            : `${remaining <= BRIDGE_WARNING_MS ? 'CLOSING!' : 'BRIDGE OPEN'} ${Math.max(0, remaining / 1000).toFixed(1)}s ↓`);
+            : `${remaining <= BRIDGE_WARNING_MS ? 'CLOSING! SHOOT!' : 'BRIDGE OPEN'} ${Math.max(0, remaining / 1000).toFixed(1)}s ↓`);
         // Mantener el aviso de cierre dentro de la pantalla durante todo el cruce.
     }
     marker.setPosition((left + right) / 2,
-        Math.max(202, kind === 'bridge' ? Math.min(GAME_HEIGHT - 100, bottom - 18) : bottom - 18));
+        Math.max(202, kind === 'bridge' ? Math.min(GAME_HEIGHT - 100,
+            roadSection.bridgeState === 'open' ? top + BRIDGE_TARGET_HEIGHT + 35
+                : bottom + BRIDGE_TARGET_HEIGHT / 2 + 14) : bottom - 18));
     marker.setVisible(kind === 'bridge' || bottom < GAME_HEIGHT - SINGLE_ROW_BOTTOM_MARGIN - PLAYER_HEIGHT);
 }
 

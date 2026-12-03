@@ -365,6 +365,30 @@ const cases = {
             'Las variantes 22 y 24 simulan capacidad desbloqueada en rondas anteriores. ' +
             'Flechas o arrastre para apuntar, Esc/PAUSE para pausar y Repetir para restaurar el escenario.';
     },
+    'JG-90'(scene) {
+        const lethal = new URLSearchParams(location.search).get('gate') === 'lethal';
+        clearSoldierPowerups();
+        match.waveObjects = [];
+        match.lastSpawn = Infinity;
+        match.soldierLimit = 4;
+        match.numSoldiers = lethal ? 4 : 2;
+        updateSoldiersFormation.call(scene);
+        updateSoldierCountDisplay();
+        spawnSoldierPowerup.call(scene, 2, GATE_WIDTHS[0]);
+        const gate = soldierPowerups[0];
+        assert(gate, 'No se pudo crear la puerta de prueba.');
+        gate.value = lethal ? -match.numSoldiers - 2 : 2;
+        updateGateDisplay(gate);
+        if (lethal) players.children.entries.forEach(soldier => { soldier.nextShotAt = Infinity; });
+        const replay = document.getElementById('replay');
+        replay.hidden = false;
+        replay.textContent = 'Repetir puerta';
+        replay.onclick = () => location.reload();
+        game.loop.wake();
+        return lethal
+            ? 'La puerta muestra el valor negativo y GET -4, sin GAME OVER escrito en ella. Colocate debajo para recogerla: la partida termina. Los disparos se detienen en este escenario para conservar el valor mostrado. Flechas o arrastre, pausa y Repetir.'
+            : 'La puerta muestra el valor positivo y los soldados que puedes ganar. Cruza para aumentar de 2 a un maximo de 4. Flechas o arrastre, pausa y Repetir.';
+    },
     'JG-87'(scene) {
         const params = new URLSearchParams(location.search);
         const wave = Math.max(1, Number(params.get('wave')) || 12);
@@ -440,7 +464,28 @@ const cases = {
         replay.textContent = 'Repetir puente';
         replay.onclick = () => location.reload();
         game.loop.wake();
-        return 'Dispara al mecanismo gris para abrir el puente 5 s. Cruza o cambia de carril antes del aviso CLOSING y del cierre. Flechas o arrastre; pausa disponible. Los otros cuatro carriles siguen transitables. Puedes repetir para comparar abrirlo o esquivarlo.';
+        return 'Dispara al mecanismo gris para abrir el puente 4 s. Cruza o cambia de carril antes del cierre. Flechas o arrastre; pausa y Repetir. Los otros cuatro carriles siguen transitables.';
+    },
+    'JG-111'(scene) {
+        cases['JG-78'](scene);
+        match.lastSpawn = Infinity;
+        // La barra de apertura y su vida son visibles desde el primer fotograma.
+        roadSection.y = 0;
+        roadSection.previousY = roadSection.y;
+        drawRoadSection();
+        const next = document.createElement('button');
+        next.textContent = 'Siguiente puente';
+        document.getElementById('replay').after(next);
+        next.onclick = () => {
+            if (match.gameOver) return;
+            clearRoadSection();
+            bullets.clear(true, true);
+            spawnRoadSection.call(scene, 'bridge', 2);
+            roadSection.y = 0;
+            roadSection.previousY = roadSection.y;
+            drawRoadSection();
+        };
+        return 'El puente avanza con la carretera. La barra delantera muestra 5/5 impactos; Siguiente puente muestra 6/6, 7/7... en la misma partida. Una vez abierto, cada disparo al interruptor posterior suma 0,2 s, sin superar 4 s restantes. Dispara varias veces para prolongar el paso; cambia de carril para dejarlo cerrar. Flechas o arrastre; pausa y Repetir.';
     },
     'JG-74'(scene) {
         const params = new URLSearchParams(location.search);

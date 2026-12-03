@@ -11,6 +11,7 @@ function createMatchState({
         lastSpawn: 0,
         waveStartedAt: 0,
         waveObjects: [],
+        bridgesSpawned: 0,
         deferredEncounters: [],
         encounterSeed: 0,
         encounterRandomState: 0,

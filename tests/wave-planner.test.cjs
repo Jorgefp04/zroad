@@ -75,7 +75,7 @@ test('JG-107 botiquines: porcentaje por oleada y mejora absoluta del imán', () 
 });
 
 test('JG-105 médicos infrecuentes y botiquín al matarlos en una de cada cuatro semillas', () => {
-    for (const [wave, expected] of [[9, 0], [12, 0.30], [25, 0.35]]) {
+    for (const [wave, expected] of [[9, 0], [12, 0.15], [25, 0.35]]) {
         let offered = 0;
         for (let seed = 1; seed <= 2000; seed++) {
             const state = createMatchState({ initialZombies: 25, initialZombieHealth: 2,

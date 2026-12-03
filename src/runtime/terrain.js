@@ -7,7 +7,8 @@ function spawnRoadSection(kind, lane = 1, lanes = 3) {
     lane = Phaser.Math.Clamp(lane, 0, ZOMBIE_SPAWN_LANES - (isRoadGap(kind) ? 1 : lanes));
     // La barandilla protege un único corte lateral; enfrente queda el borde original.
     if (kind === 'rail') lane = lane < 1 ? 0 : ZOMBIE_SPAWN_LANES - lanes;
-    roadSection = { kind, bridgeHealth: kind === 'bridge' ? BRIDGE_HEALTH : 0,
+    const bridgeMaxHealth = kind === 'bridge' ? BRIDGE_HEALTH + match.bridgesSpawned : 0;
+    roadSection = { kind, bridgeHealth: bridgeMaxHealth, bridgeMaxHealth,
         bridgeState: kind === 'bridge' ? 'folded' : null, bridgeClosesAt: 0, left: lane * laneWidth,
         right: (lane + (isRoadGap(kind) ? 1 : lanes)) * laneWidth,
         y: -ROAD_SECTION_HEIGHT / 2, previousY: -ROAD_SECTION_HEIGHT / 2,
@@ -16,6 +17,7 @@ function spawnRoadSection(kind, lane = 1, lanes = 3) {
         marker: this.add.text(GAME_WIDTH / 2, 202, kind === 'cut' ? 'ROAD GAP ↓' : 'NARROW ROAD ↓', {
             fontSize: '14px', fill: '#fff2cf', backgroundColor: '#6a3630', padding: { x: 5, y: 3 }
         }).setOrigin(0.5).setDepth(6) };
+    if (kind === 'bridge') match.bridgesSpawned++;
     drawRoadSection();
     return true;
 }
@@ -39,18 +41,31 @@ function isRoadGap(kind) {
 }
 
 function getBridgeTarget() {
-    if (roadSection?.kind !== 'bridge' || roadSection.bridgeState !== 'folded') return null;
+    if (roadSection?.kind !== 'bridge' || roadSection.bridgeState === 'closed' ||
+        (roadSection.bridgeState === 'open' && simulationTime() >= roadSection.bridgeClosesAt)) return null;
+    if (roadSection.bridgeState === 'open') return {
+        x: roadSection.right - BRIDGE_RENEW_TARGET_WIDTH / 2 - 3,
+        y: roadSection.y - roadSection.height / 2 + BRIDGE_TARGET_HEIGHT / 2,
+        width: BRIDGE_RENEW_TARGET_WIDTH, height: BRIDGE_TARGET_HEIGHT
+    };
     return { x: (roadSection.left + roadSection.right) / 2,
         y: roadSection.y + roadSection.height / 2,
         width: roadSection.right - roadSection.left, height: BRIDGE_TARGET_HEIGHT };
 }
 
 function hitBridge(bullet) {
-    roadSection.bridgeHealth = Math.max(0, roadSection.bridgeHealth - bullet.damage);
+    if (roadSection.bridgeState === 'folded')
+        roadSection.bridgeHealth = Math.max(0, roadSection.bridgeHealth - bullet.damage);
     bullet.destroy();
-    if (!roadSection.bridgeHealth) {
-        roadSection.bridgeState = 'open';
-        roadSection.bridgeClosesAt = simulationTime() + BRIDGE_OPEN_MS;
+    if (!roadSection.bridgeHealth && roadSection.bridgeState !== 'closed') {
+        const time = simulationTime();
+        if (roadSection.bridgeState === 'folded') {
+            roadSection.bridgeState = 'open';
+            roadSection.bridgeClosesAt = time + BRIDGE_OPEN_MS;
+        } else {
+            roadSection.bridgeClosesAt = Math.min(roadSection.bridgeClosesAt + BRIDGE_HIT_EXTENSION_MS,
+                time + BRIDGE_OPEN_MS);
+        }
     }
     drawRoadSection();
 }
