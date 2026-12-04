@@ -9,6 +9,8 @@ const MAX_FRAME_DELTA_MS = 250;
 const PLAYER_SPEED = 5;
 const FORMATION_SWIPE_THRESHOLD = 34;
 const FORMATION_SWIPE_DIRECTION_RATIO = 1.25;
+const FORMATION_KEY_HOLD_DELAY_MS = 250;
+const FORMATION_KEY_REPEAT_MS = 160;
 const EDGE_HOLD_MS = 250;
 const EDGE_HOLD_REDUCTION_MS = 75;
 const MIN_EDGE_HOLD_MS = 75;
@@ -31,6 +33,7 @@ const BULLET_HEIGHT = 18;
 const BASE_FIRE_RATE = 250;
 const MIN_FIRE_RATE = 60;
 const STARTING_LIVES = 3;
+const MEDKIT_FULL_LIVES_REWARD = 100;
 const HIT_FEEDBACK_DURATION = 100;
 const PARTICLE_COUNT = 5;
 const AUDIO_SHOT_COOLDOWN = 80;
@@ -45,6 +48,8 @@ const FAST_FIRST_WAVE = 4;
 const TOUGH_FIRST_WAVE = 6;
 const MIXED_HORDE_FIRST_WAVE = 8;
 const BOSS_WAVE = 5;
+const TURRET_FIRE_MULTIPLIER = 2;
+const TURRET_Y = GAME_HEIGHT - 132;
 const BOSS_MAX_SIMULTANEOUS = 3;
 const BOSS_SHOT_INTERVAL_MS = 1500;
 const BOSS_SHOT_SPEED = 3.2;
@@ -56,6 +61,7 @@ const ZOMBIE_TYPES = {
     fast: { width: 28, height: 48, color: 0xff8844, speed: 1.65, bonusHealth: 0 },
     tough: { width: 42, height: 38, color: 0xaa44ff, speed: 0.7, bonusHealth: 2 },
     medic: { width: 38, height: 46, color: 0x40db99, speed: 0.22, bonusHealth: 4 },
+    van: { width: 64, height: 82, color: 0x7d9bb0, speed: 0.52, bonusHealth: 7 },
     boss: { width: 80, height: 70, color: 0x9955dd, speed: 0.35, bonusHealth: 100 }
 };
 const INITIAL_ZOMBIES_PER_WAVE = 7;
@@ -87,6 +93,7 @@ const ROAD_OBSTACLES = {
     tire: { width: 28, height: 28, texture: 'road-tire', round: true, health: 1 },
     cone: { width: 24, height: 24, texture: 'road-cone', round: true, health: 1 }
 };
+const OBSTACLE_SCORE = { cone: 2, tire: 3, log: 8, car: 12, barrel: 5 };
 const ROAD_OBSTACLE_ORDER = ['car', 'tire', 'cone', 'log'];
 const LIGHT_OBSTACLE_INTERVAL_MS = 2400;
 const LIGHT_OBSTACLE_ORDER = ['cone', 'tire'];
@@ -202,6 +209,7 @@ let barrel = null;
 let scout = null;
 let scoutWarning = null;
 let bossShots = [];
+let turrets = [];
 let bossRewardOverlay = null;
 let decoy = null;
 let scoutEnteredThisWave = false;
@@ -265,6 +273,7 @@ function stepSimulation() {
     handlePlayersMovement.call(this);
     if (match.gameOver) return;
     handlePlayersShooting.call(this, time);
+    updateTurrets.call(this, time);
     updateWaveObjects.call(this, time);
     updateDecoy(time);
     handleZombieSpawning.call(this, time);
@@ -318,6 +327,8 @@ function resetGameState() {
     scout = null;
     scoutWarning = null;
     bossShots = [];
+    turrets.forEach(turret => turret.destroy());
+    turrets = [];
     bossRewardOverlay = null;
     decoy = null;
     scoutEnteredThisWave = false;
@@ -407,9 +418,15 @@ function openBossReward() {
 
 function chooseBossReward(type) {
     if (!match.bossRewardPending || match.gameOver || !match.bossRewardOptions.includes(type)) return false;
+    if (match.turretPlacementPending) return false;
     if (match.shoulderChoicePending && match.closedLanePending === undefined)
         return finishShoulderChoice.call(this,
             type === match.bossRewardOptions[0] ? 0 : ZOMBIE_SPAWN_LANES - 1);
+    if (type === 'turret') {
+        match.turretPlacementPending = true;
+        showTurretLaneChoice.call(this);
+        return false;
+    }
     if (type === 'shoulder' && !match.shoulderChoicePending) {
         match.shoulderChoicePending = true;
         const [left, right] = bossRewardOverlay.list.slice(-2);
@@ -444,6 +461,31 @@ function chooseBossReward(type) {
     return true;
 }
 
+function finishTurretChoice(lane) {
+    if (!match.bossRewardPending || !match.turretPlacementPending ||
+        !canPlaceTurret(lane)) return false;
+    const shape = this.add.image(getLaneCenter(lane), TURRET_Y, 'turret').setDepth(5);
+    shape.nextShotAt = simulationTime();
+    turrets.push(shape);
+    match.bossUpgrades.turret = 1;
+    match.turretPlacementPending = false;
+    match.bossRewardPending = false;
+    bossRewardOverlay?.destroy();
+    bossRewardOverlay = null;
+    this.physics.resume();
+    this.time.paused = false;
+    this.tweens.resumeAll();
+    match.bossRewardOptions = [];
+    showUpgradeText.call(this, 'TORRETA CARRIL ' + (lane + 1));
+    advanceWave.call(this);
+    return true;
+}
+
+function canPlaceTurret(lane) {
+    return Number.isInteger(lane) && lane >= 0 && lane < ZOMBIE_SPAWN_LANES &&
+        !roadBlocksSweep({ x: getLaneCenter(lane), y: TURRET_Y, width: 36, height: 38 });
+}
+
 function finishShoulderChoice(lane) {
     if (!match.bossRewardPending || !match.shoulderChoicePending) return false;
     match.closedLanePending = lane;
@@ -459,7 +501,8 @@ const BOSS_REWARDS = {
     magnet: { label: 'IMÁN\n+15% SUMINISTROS' }, reserve: { label: 'BOTIQUÍN\nDE RESERVA' },
     shockwave: { label: 'ONDA DE CHOQUE\nCADA 8 BAJAS' }, ricochet: { label: 'REBOTE\nAL MATAR' },
     opening: { label: 'TIRO INICIAL\nEMPUJA ZOMBI' }, recruit: { label: 'RECLUTA\nCUANDO\nHAYA 1 SOLDADO' },
-    shield: { label: 'ESCUDO\nEVITA MUERTE\nPOR CONTACTO' }, backup: {label: 'BACK UP\n+2 SOLDADOS'}
+    shield: { label: 'ESCUDO\nEVITA MUERTE\nPOR CONTACTO' }, backup: {label: 'BACK UP\n+2 SOLDADOS'},
+    turret: { label: 'TORRETA FIJA\nELIGE CARRIL' }
 };
 
 function drawBossRewards() {
@@ -472,6 +515,9 @@ function drawBossRewards() {
         if (type === 'shoulder' && defeated < 3) return false;
         if (type === 'reinforcement') return (levels[type] || 0) < 2 && match.soldierLimit < MAX_SOLDIERS;
         if (type === 'backup') return match.numSoldiers < match.soldierLimit;
+        if (type === 'turret') return defeated >= 2 && !levels.turret &&
+            Array.from({ length: ZOMBIE_SPAWN_LANES }, (_, lane) => lane)
+                .some(canPlaceTurret);
         if (type === 'shield' && match.lives <= 1) return false;
         return (levels[type] || 0) < (type === 'caliber' ? 2 : 1);
     });

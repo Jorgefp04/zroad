@@ -143,34 +143,43 @@ function showWorldRecords(mode, score, restart, summary) {
 function createStartMenu() {
     const background = this.add.rectangle(GAME_WIDTH / 2, GAME_HEIGHT / 2,
         GAME_WIDTH, GAME_HEIGHT, 0x0c1620).setAlpha(0.9);
-    const title = this.add.text(GAME_WIDTH / 2, 290, 'ZOMBIE DEFENSE', {
+    const title = this.add.text(GAME_WIDTH / 2, 279, 'ZOMBIE DEFENSE', {
         fontSize: '34px', fill: '#81f0da', fontStyle: 'bold'
     }).setOrigin(0.5);
-    const instructions = this.add.text(GAME_WIDTH / 2, 367,
-        'Move: arrows / drag\nShoot: automatic\n3 lives - survive the waves', {
-            fontSize: '19px', fill: '#ffffff', align: 'center', lineSpacing: 9
+    const instructions = this.add.text(GAME_WIDTH / 2, 340,
+        'Move: arrows / drag\nShoot: automatic  ·  3 lives', {
+            fontSize: '18px', fill: '#ffffff', align: 'center', lineSpacing: 6
         }).setOrigin(0.5);
-    const record = this.add.text(GAME_WIDTH / 2, 442, 'Best: ' + bestScore, {
+    const record = this.add.text(GAME_WIDTH / 2, 394, 'Best: ' + bestScore, {
         fontSize: '20px', fill: '#ffff00'
     }).setOrigin(0.5);
-    const startButton = this.add.text(GAME_WIDTH / 2, 498, 'START  (ENTER / SPACE)', {
-        fontSize: '22px', fill: '#ffff00', backgroundColor: '#253e50', padding: { x: 10, y: 8 }
+    const modeTitle = this.add.text(GAME_WIDTH / 2, 426, 'CHOOSE MODE', {
+        fontSize: '17px', fill: '#81f0da', fontStyle: 'bold'
+    }).setOrigin(0.5);
+    const startButton = this.add.text(GAME_WIDTH / 2, 473, 'START · NORMAL  (ENTER / SPACE)', {
+        fontSize: '18px', fill: '#ffff00', backgroundColor: '#253e50', align: 'center',
+        fixedWidth: 322, fixedHeight: 48, padding: { x: 8, y: 11 }
     }).setOrigin(0.5).setInteractive({ useHandCursor: true });
     startButton.on('pointerdown', () => startGame.call(this));
-    menuMotionText = this.add.text(GAME_WIDTH / 2, 561, '', {
-        fontSize: '18px', fill: '#e5f2f5', align: 'center', lineSpacing: 4,
+    const storyMode = this.add.text(GAME_WIDTH / 2, 527, 'STORY · COMING LATER', {
+        fontSize: '17px', fill: '#b9c9cc', backgroundColor: '#1b2a34', align: 'center',
+        fixedWidth: 322, fixedHeight: 44, padding: { x: 8, y: 10 }
+    }).setOrigin(0.5);
+    menuMotionText = this.add.text(GAME_WIDTH / 2, 595, '', {
+        fontSize: '16px', fill: '#e5f2f5', align: 'center', lineSpacing: 3,
         backgroundColor: '#253e50', padding: { x: 8, y: 6 }
     }).setOrigin(0.5).setInteractive({ useHandCursor: true });
     menuMotionText.on('pointerdown', toggleReducedMotion);
     updateMotionDisplay();
-    menuVolumeText = this.add.text(GAME_WIDTH / 2, 630, '', {
+    menuVolumeText = this.add.text(GAME_WIDTH / 2, 661, '', {
         fontSize: '16px', fill: '#e5f2f5', backgroundColor: '#253e50', padding: { x: 8, y: 6 }
     }).setOrigin(0.5).setInteractive({ useHandCursor: true });
     menuVolumeText.on('pointerdown', cycleEffectVolume);
     updateVolumeDisplay();
     rankingMenuView = createRankingView.call(this, 'menu');
     menuOverlay = this.add.container(0, 0, [
-        background, title, instructions, record, startButton, menuMotionText, menuVolumeText,
+        background, title, instructions, record, modeTitle, startButton, storyMode,
+        menuMotionText, menuVolumeText,
         ...rankingMenuView.objects
     ]);
     menuOverlay.setDepth(100);
@@ -210,6 +219,25 @@ function createBossRewardOverlay(options) {
     const left = option(GAME_WIDTH / 2 - 95, BOSS_REWARDS[options[0]].label, options[0]);
     const right = option(GAME_WIDTH / 2 + 95, BOSS_REWARDS[options[1]].label, options[1]);
     return this.add.container(0, 0, [backdrop, panel, title, prompt, left, right]).setDepth(200);
+}
+
+function showTurretLaneChoice() {
+    const title = bossRewardOverlay.list[3];
+    title.setText('Elige carril para colocar la torreta');
+    for (const choice of bossRewardOverlay.list.slice(-2)) choice.setVisible(false);
+    for (let lane = 0; lane < ZOMBIE_SPAWN_LANES; lane++) {
+        const available = canPlaceTurret(lane);
+        const button = this.add.text(getLaneCenter(lane), 390, String(lane + 1), {
+            fontSize: '22px', fill: available ? '#fff' : '#899a9b',
+            backgroundColor: available ? '#236259' : '#384448',
+            padding: { x: 13, y: 11 }
+        }).setOrigin(0.5).setInteractive({ useHandCursor: available });
+        if (available) button.on('pointerdown', (_pointer, _x, _y, event) => {
+            event?.stopPropagation();
+            finishTurretChoice.call(this, lane);
+        });
+        bossRewardOverlay.add(button);
+    }
 }
 
 function showGameOverSummary(difference, newRecord) {

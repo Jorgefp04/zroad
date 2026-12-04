@@ -146,3 +146,47 @@ test('AR-14: el jefe aplaza pendientes y la siguiente ronda conserva su horario'
     assert.equal(pending.retryAt, 0);
     assert.deepEqual(state.deferredEncounters, []);
 });
+
+test('JG-91: 200 semillas introducen túneles con daño gradualmente y dejan rutas libres', () => {
+    let encounters = 0;
+    for (let seed = 1; seed <= 200; seed++) {
+        const state = createMatchState({ initialZombies: 7, initialZombieHealth: 1,
+            initialSpawnInterval: 2000, baseFireRate: 250, startingLives: 3,
+            shotSoundCooldown: 80 });
+        state.encounterSeed = seed;
+        state.encounterRandomState = seed;
+        state.currentWave = seed % 2 ? 11 : 21;
+        state.zombiesPerWave = 60;
+        state.spawnInterval = 500;
+        state.zombiesSpeed = 2.5;
+        state.waveStartedAt = 1000;
+        state.closedLane = seed % 3 === 0 ? 0 : seed % 3 === 1 ? 4 : undefined;
+        state.encounterExposure = { road: 2, spikes: 2, gate: 2, barricade: 2,
+            scout: 2, fast: 2, tough: 2 };
+        planner.planWaveObjects(state, settings);
+        const signature = JSON.stringify(state.waveObjects);
+        const again = createMatchState({ initialZombies: 7, initialZombieHealth: 1,
+            initialSpawnInterval: 2000, baseFireRate: 250, startingLives: 3,
+            shotSoundCooldown: 80 });
+        Object.assign(again, { encounterSeed: seed, encounterRandomState: seed,
+            currentWave: state.currentWave, zombiesPerWave: 60, spawnInterval: 500,
+            zombiesSpeed: 2.5, waveStartedAt: 1000, closedLane: state.closedLane,
+            encounterExposure: { ...state.encounterExposure } });
+        planner.planWaveObjects(again, settings);
+        assert.equal(JSON.stringify(again.waveObjects), signature);
+        for (const event of state.waveObjects.filter(event => event.tunnelSpikes)) {
+            encounters++;
+            assert.equal(event.roadKind, 'tunnel');
+            const first = Math.min(2, event.lane);
+            const spikeLane = first + event.tunnelSpikes.laneOffset;
+            assert.notEqual(spikeLane, state.closedLane);
+            assert.ok([48, 72, 96].includes(event.tunnelSpikes.columns * 24));
+            assert.ok(event.tunnelSpikes.rows >= 1 && event.tunnelSpikes.rows <= 3);
+            assert.ok(event.due >= state.waveStartedAt);
+            assert.ok([0, 1, 2].filter(lane => first + lane !== state.closedLane &&
+                first + lane !== spikeLane).length >= 1);
+            assert.equal(state.waveObjects.some(other => other.type === 'spikes'), false);
+        }
+    }
+    assert.ok(encounters > 0);
+});

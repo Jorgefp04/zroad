@@ -206,10 +206,12 @@ function updateEntities() {
             zombie.healthBar.x = zombie.x;
             zombie.healthBar.y = zombie.y - zombie.height / 2 - 8;
         }
+        if (zombie.cargoLabel?.active) zombie.cargoLabel.setPosition(zombie.x, zombie.y + 13);
         if (zombie.y > GAME_OVER_THRESHOLD) {
             if (zombie.type === 'boss' && match.zombiesPerWave === 1) match.zombiesSpawned--;
+            const cargo = zombie.type === 'van' ? zombie.cargo : 1;
             removeZombie(zombie);
-            loseLife.call(this);
+            for (let i = 0; i < cargo && !match.gameOver; i++) loseLife.call(this);
             if (match.gameOver) return;
         }
     }
@@ -273,7 +275,7 @@ function updateGateFade(gate) {
     gate.text.setAlpha(alpha);
 }
 
-function spawnZombie(type = 'normal', laneX = GAME_WIDTH / 2) {
+function spawnZombie(type = 'normal', laneX = GAME_WIDTH / 2, cargo = 0) {
     const { width, height, speed, bonusHealth } = ZOMBIE_TYPES[type];
     const laneWidth = GAME_WIDTH / ZOMBIE_SPAWN_LANES;
     const x = closedLaneBlocks(laneX, width)
@@ -290,6 +292,12 @@ function spawnZombie(type = 'normal', laneX = GAME_WIDTH / 2) {
     zombie.maxHealth = zombie.health;
     zombie.speedMultiplier = speed;
     zombie.type = type;
+    if (type === 'van') {
+        zombie.cargo = cargo || 2;
+        zombie.cargoLabel = this.add.text(x, zombie.y + 13, String(zombie.cargo),
+            { fontSize: '24px', fontFamily: 'monospace', color: '#ffffff',
+                stroke: '#17252c', strokeThickness: 4 }).setOrigin(0.5).setDepth(6);
+    }
     if (type === 'boss') {
         const plan = match.zombiePlan[match.zombiesSpawned];
         zombie.bossIndex = match.zombiesSpawned;
@@ -428,7 +436,7 @@ function updateWaveObjects(time) {
         } else if (event.type === 'gate' && !soldierPowerups.length) {
             spawnSoldierPowerup.call(this, event.lane, event.gateWidth);
             entered = soldierPowerups.length > 0;
-        } else if (event.type === 'spikes' && !spikeStrip) {
+        } else if (event.type === 'spikes' && !spikeStrip && !roadSection?.tunnelSpike) {
             spawnSpikeStrip.call(this, event.lane, event.spikeSize);
             entered = !!spikeStrip;
         } else if (event.type === 'barricade' && !barricade) {
@@ -453,16 +461,35 @@ function updateWaveObjects(time) {
                 spawnZombie.call(this, 'medic', x);
                 entered = true;
             }
+        } else if (event.type === 'van') {
+            const kind = ZOMBIE_TYPES.van;
+            const entry = { y: -kind.height, width: kind.width, height: kind.height,
+                speed: match.zombiesSpeed * kind.speed, queues: true, zombie: true };
+            const x = findTrafficLane(entry, event.lane);
+            if (x !== null && (!['tunnel', 'rail'].includes(roadSection?.kind) ||
+                (x - kind.width / 2 >= roadSection.left && x + kind.width / 2 <= roadSection.right))) {
+                spawnZombie.call(this, 'van', x, event.cargo);
+                entered = true;
+            }
         } else if (event.type === 'road') {
-            if (!roadSection) {
+            if (!roadSection && (!event.tunnelSpikes || !spikeStrip)) {
                 event.roadKind ??= ROAD_SECTION_KINDS[Math.floor(encounterRandom() * ROAD_SECTION_KINDS.length)];
                 const lane = Math.min(2, event.lane);
                 const unit = GAME_WIDTH / ZOMBIE_SPAWN_LANES;
                 const section = { kind: event.roadKind, left: lane * unit,
                     right: (lane + (isRoadGap(event.roadKind) ? 1 : 3)) * unit,
                     y: -ROAD_SECTION_HEIGHT / 2, height: ROAD_SECTION_HEIGHT };
+                if (event.tunnelSpikes) {
+                    const spikeLane = lane + event.tunnelSpikes.laneOffset;
+                    section.tunnelSpike = { shape: {
+                        x: getLaneCenter(spikeLane),
+                        y: section.y + event.tunnelSpikes.offsetY,
+                        width: event.tunnelSpikes.columns * ROAD_DAMAGE_CELL_WIDTH,
+                        height: event.tunnelSpikes.rows * SPIKE_HEIGHT
+                    } };
+                }
                 if (!getDescendingTraffic().some(other => roadBlocksEntry(other, section)))
-                    entered = spawnRoadSection.call(this, event.roadKind, lane, 3);
+                    entered = spawnRoadSection.call(this, event.roadKind, lane, 3, event.tunnelSpikes);
             }
         } else if (event.type === 'scout') {
             entered = true;
@@ -487,6 +514,7 @@ function updateWaveObjects(time) {
                     : event.type === 'spikes' ? spikeStrip?.shape
                     : event.type === 'barricade' ? barricade?.shape
                     : event.type === 'road' ? roadSection
+                    : event.type === 'van' ? zombies.children.entries.at(-1)
                     : event.type === 'decoy' ? decoy?.shape : null;
             if (shape) Object.defineProperty(event, 'entity', { value: shape, configurable: true });
         }
@@ -519,6 +547,7 @@ function recordVisibleEncounters() {
         else if (!shape && event.type === 'spikes') shape = spikeStrip?.shape;
         else if (!shape && event.type === 'barricade') shape = barricade?.shape;
         else if (!shape && event.type === 'road') shape = roadSection;
+        else if (!shape && event.type === 'van') shape = zombies.children.entries.find(z => z.type === 'van');
         else if (!shape && event.type === 'decoy') shape = decoy?.shape;
         else if (!shape && event.type === 'scout') shape = scout;
         if (event.entity && (shape.active === false || shape.y - shape.height / 2 > GAME_HEIGHT)) {

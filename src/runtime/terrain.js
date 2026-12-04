@@ -1,7 +1,7 @@
 // Adaptador Phaser: usa el estado compartido de la escena.
 
 // Los tramos no usan cuerpos físicos; el mecanismo del puente recibe balas.
-function spawnRoadSection(kind, lane = 1, lanes = 3) {
+function spawnRoadSection(kind, lane = 1, lanes = 3, tunnelSpikes = null) {
     if (roadSection || !ROAD_SECTION_KINDS.includes(kind)) return false;
     const laneWidth = GAME_WIDTH / ZOMBIE_SPAWN_LANES;
     lane = Phaser.Math.Clamp(lane, 0, ZOMBIE_SPAWN_LANES - (isRoadGap(kind) ? 1 : lanes));
@@ -17,6 +17,23 @@ function spawnRoadSection(kind, lane = 1, lanes = 3) {
         marker: this.add.text(GAME_WIDTH / 2, 202, kind === 'cut' ? 'ROAD GAP ↓' : 'NARROW ROAD ↓', {
             fontSize: '14px', fill: '#fff2cf', backgroundColor: '#6a3630', padding: { x: 5, y: 3 }
         }).setOrigin(0.5).setDepth(6) };
+    if (kind === 'tunnel' && tunnelSpikes) {
+        const { laneOffset, columns, rows, offsetY } = tunnelSpikes;
+        const spikeLane = lane + laneOffset;
+        const width = columns * ROAD_DAMAGE_CELL_WIDTH;
+        if (Number.isInteger(laneOffset) && laneOffset >= 0 && laneOffset < lanes &&
+            SPIKE_WIDTHS.includes(width) && Number.isInteger(rows) && rows >= 1 &&
+            rows <= ROAD_DAMAGE_MAX_ROWS && [-50, 0, 50].includes(offsetY) &&
+            !closedLaneBlocks(getLaneCenter(spikeLane), width)) {
+            roadSection.tunnelSpike = { lane: spikeLane, offsetY, shape: {
+                x: getLaneCenter(spikeLane), y: roadSection.y + offsetY,
+                width, height: rows * SPIKE_HEIGHT
+            }, hadLoss: false };
+        } else {
+            clearRoadSection();
+            return false;
+        }
+    }
     if (kind === 'bridge') match.bridgesSpawned++;
     drawRoadSection();
     return true;
@@ -89,8 +106,14 @@ function roadBlocksSweep(swept) {
 }
 
 function roadBlocksEntry(entry, section = roadSection) {
-    return ZDRoadRules.roadBlocksEntry(entry, section, GAME_WIDTH, GAME_HEIGHT,
-        SOLDIER_POWERUP_SPEED);
+    if (ZDRoadRules.roadBlocksEntry(entry, section, GAME_WIDTH, GAME_HEIGHT,
+        SOLDIER_POWERUP_SPEED)) return true;
+    const spike = section?.tunnelSpike?.shape;
+    if (!spike) return false;
+    return ZDRoadRules.roadBlocksEntry(entry, {
+        kind: 'cut', left: spike.x - spike.width / 2, right: spike.x + spike.width / 2,
+        y: spike.y, height: spike.height
+    }, GAME_WIDTH, GAME_HEIGHT, SOLDIER_POWERUP_SPEED);
 }
 
 function applyRoadContact(movement = 0) {
@@ -114,12 +137,20 @@ function updateRoadSection(time) {
         roadSection.bridgeState = 'closed';
     roadSection.previousY = roadSection.y;
     roadSection.y += SOLDIER_POWERUP_SPEED;
+    if (roadSection.tunnelSpike)
+        roadSection.tunnelSpike.shape.y = roadSection.y + roadSection.tunnelSpike.offsetY;
     drawRoadSection();
     applyRoadContact.call(this);
+    if (!match.gameOver) applyTunnelSpikeContact.call(this);
     if (!match.gameOver && roadSection.y - roadSection.height / 2 > GAME_HEIGHT) {
         clearRoadSection();
         updateSoldiersFormation.call(this);
     }
+}
+
+function applyTunnelSpikeContact(movement = 0) {
+    if (roadSection?.tunnelSpike)
+        applyObstacleContact.call(this, roadSection.tunnelSpike, 'spikeLosses', movement);
 }
 
 function spawnSpikeStrip(preferredLane, size) {
@@ -254,9 +285,18 @@ function damageBarricade(damage) {
         const { kind, shape } = barricade;
         const { x, y } = shape;
         clearBarricade.call(this, true);
+        awardObstacleScore.call(this, kind);
         // La recompensa nace donde estaba el coche, sin sortear ni ocupar otra entrada.
         if (kind === 'car') createPickup.call(this, x, y, PICKUP_TYPES.PIERCING);
     }
+}
+
+function awardObstacleScore(kind) {
+    const points = OBSTACLE_SCORE[kind];
+    if (!points) return;
+    match.score += points;
+    updateScoreDisplay();
+    showUpgradeText.call(this, '+' + points + ' ' + kind.toUpperCase());
 }
 
 // El barril lateral no bloquea el tráfico ni causa bajas por contacto.
@@ -305,6 +345,7 @@ function hitBarrel(bullet) {
     }
     const { x, y } = barrel.shape;
     clearBarrel(); // Consumir antes de las bajas: ni otra bala ni un cambio de ronda lo repiten.
+    awardObstacleScore.call(this, 'barrel');
     const flash = this.add.circle(x, y, BARREL_RADIUS, 0xffc266, 0.2)
         .setStrokeStyle(3, 0xffdf88).setDepth(7);
     this.tweens.add({ targets: flash, alpha: 0, duration: 300, onComplete: () => flash.destroy() });

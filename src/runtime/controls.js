@@ -15,13 +15,21 @@ function setupControls() {
     const onEscape = event => {
         if (!event?.repeat) togglePause.call(this);
     };
-    const onRewardOne = () => chooseBossReward.call(this, match.bossRewardOptions[0]);
-    const onRewardTwo = () => chooseBossReward.call(this, match.bossRewardOptions[1]);
+    const onRewardOne = () => match.turretPlacementPending ? finishTurretChoice.call(this, 0)
+        : chooseBossReward.call(this, match.bossRewardOptions[0]);
+    const onRewardTwo = () => match.turretPlacementPending ? finishTurretChoice.call(this, 1)
+        : chooseBossReward.call(this, match.bossRewardOptions[1]);
+    const onTurretLane = lane => () => {
+        if (match.turretPlacementPending) finishTurretChoice.call(this, lane);
+    };
+    const remainingLanes = [2, 3, 4].map(onTurretLane);
     this.input.keyboard.on('keydown-ESC', onEscape);
     this.input.keyboard.on('keydown-ONE', onRewardOne);
     this.input.keyboard.on('keydown-TWO', onRewardTwo);
     this.input.keyboard.on('keydown-NUMPAD_ONE', onRewardOne);
     this.input.keyboard.on('keydown-NUMPAD_TWO', onRewardTwo);
+    for (let lane = 2; lane < ZOMBIE_SPAWN_LANES; lane++)
+        this.input.keyboard.on('keydown-' + ['THREE', 'FOUR', 'FIVE'][lane - 2], remainingLanes[lane - 2]);
     const onMute = () => toggleSound.call(this);
     this.input.keyboard.on('keydown-SPACE', onSpace);
     this.input.keyboard.on('keydown-ENTER', onEnter);
@@ -34,16 +42,27 @@ function setupControls() {
         if (!event?.repeat) toggleReducedMotion();
     };
     this.input.keyboard.on('keydown-R', onMotion);
-    const onFormationUp = event => {
-        if (!event?.repeat && match.gameStarted && !match.gameOver && match.pausedAt === null && !match.bossRewardPending)
-            changeFormationStep.call(this, 1);
+    const onFormationKey = (direction, event) => {
+        if (event?.repeat || !match.gameStarted || match.gameOver ||
+            match.pausedAt !== null || match.bossRewardPending) return;
+        if (match.formationKeyDirection === direction) return;
+        match.formationKeyDirection = direction;
+        match.formationNextRepeatAt = simulationTime() + FORMATION_KEY_HOLD_DELAY_MS;
+        changeFormationStep.call(this, direction);
     };
-    const onFormationDown = event => {
-        if (!event?.repeat && match.gameStarted && !match.gameOver && match.pausedAt === null && !match.bossRewardPending)
-            changeFormationStep.call(this, -1);
+    const onFormationUp = event => onFormationKey(1, event);
+    const onFormationDown = event => onFormationKey(-1, event);
+    const releaseFormationKey = direction => {
+        if (match.formationKeyDirection !== direction) return;
+        match.formationKeyDirection = 0;
+        match.formationNextRepeatAt = null;
     };
+    const onFormationUpRelease = () => releaseFormationKey(1);
+    const onFormationDownRelease = () => releaseFormationKey(-1);
     this.input.keyboard.on('keydown-UP', onFormationUp);
     this.input.keyboard.on('keydown-DOWN', onFormationDown);
+    this.input.keyboard.on('keyup-UP', onFormationUpRelease);
+    this.input.keyboard.on('keyup-DOWN', onFormationDownRelease);
 
     // Arrastre relativo: tocar en un punto no teletransporta la formación.
     const onPointerDown = pointer => {
@@ -70,9 +89,18 @@ function setupControls() {
                 match.dragVerticalHandled = true;
                 match.dragDirection = 0;
                 match.edgeHoldStartedAt = null;
-                changeFormationStep.call(this, swipe.direction);
             } else if (swipe.horizontal)
                 match.dragHorizontalLocked = true;
+        }
+        if (match.dragVerticalHandled && Number.isFinite(pointer.y)) {
+            const distance = pointer.y - match.dragStartY;
+            const direction = distance < 0 ? 1 : -1;
+            const steps = Math.min(MAX_SOLDIERS,
+                Math.floor(Math.abs(distance) / FORMATION_SWIPE_THRESHOLD));
+            for (let i = 0; i < steps; i++) {
+                match.dragStartY -= direction * FORMATION_SWIPE_THRESHOLD;
+                changeFormationStep.call(this, direction);
+            }
         }
         const delta = pointer.x - match.dragLastX;
         if (delta && !match.dragVerticalHandled) {
@@ -117,7 +145,11 @@ function setupControls() {
     const onTouchFinish = event => {
         if (draggedTouch(event)) onPointerUp({ id: match.dragPointerId });
     };
-    const onWindowBlur = () => onPointerUp({ id: match.dragPointerId });
+    const onWindowBlur = () => {
+        onPointerUp({ id: match.dragPointerId });
+        match.formationKeyDirection = 0;
+        match.formationNextRepeatAt = null;
+    };
     touchWindow?.addEventListener('touchmove', onTouchMoveOutside, { passive: false });
     touchWindow?.addEventListener('touchend', onTouchFinish);
     touchWindow?.addEventListener('touchcancel', onTouchFinish);
@@ -135,8 +167,12 @@ function setupControls() {
         this.input.keyboard.off('keydown-TWO', onRewardTwo);
         this.input.keyboard.off('keydown-NUMPAD_ONE', onRewardOne);
         this.input.keyboard.off('keydown-NUMPAD_TWO', onRewardTwo);
+        for (let lane = 2; lane < ZOMBIE_SPAWN_LANES; lane++)
+            this.input.keyboard.off('keydown-' + ['THREE', 'FOUR', 'FIVE'][lane - 2], remainingLanes[lane - 2]);
         this.input.keyboard.off('keydown-UP', onFormationUp);
         this.input.keyboard.off('keydown-DOWN', onFormationDown);
+        this.input.keyboard.off('keyup-UP', onFormationUpRelease);
+        this.input.keyboard.off('keyup-DOWN', onFormationDownRelease);
         this.input.off('pointerdown', onPointerDown);
         this.input.off('pointermove', onPointerMove);
         this.input.off('pointerup', onPointerUp);
@@ -159,6 +195,8 @@ function togglePause() {
         match.dragVerticalHandled = false;
         match.dragHorizontalLocked = false;
         match.edgeHoldStartedAt = null;
+        match.formationKeyDirection = 0;
+        match.formationNextRepeatAt = null;
         this.physics.pause();
         this.time.paused = true;
         this.tweens.pauseAll();
@@ -177,6 +215,7 @@ function togglePause() {
 }
 
 function handlePlayersMovement() {
+    repeatHeldFormation.call(this);
     let velocity = 0;
     if (cursors.left.isDown) velocity = -PLAYER_SPEED;
     else if (cursors.right.isDown) velocity = PLAYER_SPEED;
@@ -188,6 +227,13 @@ function handlePlayersMovement() {
     } else if (match.dragPointerId !== null && match.dragDirection && match.formationEdge) {
         moveSoldiers.call(this, match.dragDirection * PLAYER_SPEED, false, true);
     }
+}
+
+function repeatHeldFormation() {
+    if (!match.formationKeyDirection || match.formationNextRepeatAt === null ||
+        simulationTime() < match.formationNextRepeatAt) return;
+    changeFormationStep.call(this, match.formationKeyDirection);
+    match.formationNextRepeatAt = simulationTime() + FORMATION_KEY_REPEAT_MS;
 }
 
 function changeFormationStep(direction) {
@@ -220,7 +266,8 @@ function moveSoldiers(deltaX, freshAttempt = false, allowHold = false) {
     if (deltaX === 0) return;
     const soldiers = players.children.entries;
     if (!soldiers.length) return;
-    if (match.edgeFormationStep > match.edgeEntryStep &&
+    if (!match.formationKeyDirection && !match.dragVerticalHandled &&
+        match.edgeFormationStep > match.edgeEntryStep &&
         Math.sign(deltaX) === -match.formationEdge) {
         unfoldFormationAtEdge(soldiers, freshAttempt, allowHold);
         return;
@@ -236,6 +283,7 @@ function moveSoldiers(deltaX, freshAttempt = false, allowHold = false) {
         }
         applyRoadContact.call(this, clampedDelta);
         if (!match.gameOver) applySpikeContact.call(this, clampedDelta);
+        if (!match.gameOver) applyTunnelSpikeContact.call(this, clampedDelta);
         if (!match.gameOver) applyBarricadeContact.call(this, clampedDelta);
         if (!match.gameOver) collectTouchedGate.call(this, clampedDelta);
     }
@@ -248,7 +296,12 @@ function repositionFormationAtEdge(direction, freshAttempt, allowHold, holdMs) {
     const { left, right } = getFormationBounds(soldiers);
     const atEdge = ZDFormationRules.edgeDirection(soldiers, direction, getRoadBounds);
     const center = (left + right) / 2;
-    if (match.formationEdge === -direction) expandFormationAwayFromEdge(soldiers, center, direction);
+    if (!match.formationKeyDirection && !match.dragVerticalHandled &&
+        match.formationEdge === -direction) expandFormationAwayFromEdge(soldiers, center, direction);
+    if (match.formationKeyDirection || match.dragVerticalHandled) {
+        match.edgeHoldStartedAt = null;
+        return;
+    }
     if (!atEdge) {
         match.edgeHoldStartedAt = null;
         return;

@@ -7,6 +7,11 @@ const ENCOUNTER_CATALOG = [
     { id: 'barrier', pieces: ['barricade'], cost: 2, early: 3, late: 2, needs: [], minWave: 4, space: 66, lead: 1400 },
     { id: 'road', pieces: ['road'], cost: 2, early: 2, late: 2, needs: [], minWave: 6,
         space: 208, lead: 2200, restWaves: 1, incompatible: ['spike_horde'] },
+    { id: 'van', pieces: ['van'], cost: 2, early: 0, late: 2, needs: [], minWave: 9,
+        space: 64, lead: 1800, restWaves: 2 },
+    { id: 'tunnel_spikes', pieces: ['road'], cost: 4, early: 0, late: 4,
+        needs: ['road'], minWave: 11, space: 208, lead: 3000,
+        restWaves: 2, incompatible: ['spikes', 'spike_horde'] },
     // JG-107: botiquines con probabilidad por ronda, independientes del presupuesto.
     // { id: 'aid', pieces: ['medkit'], cost: 1, early: 2, late: 2, needs: [], minWave: 3, space: 25, lead: 1200, restWaves: 2 },
     { id: 'scout', pieces: ['scout'], cost: 1, early: 2, late: 2, needs: [], minWave: 3, space: 20, lead: 1200, restWaves: 2 },
@@ -170,6 +175,19 @@ function planWaveObjects(match, settings, carry = []) {
                 : ROAD_OBSTACLE_ORDER[Math.floor(encounterRandom(match) * ROAD_OBSTACLE_ORDER.length)];
             if (type === 'road') event.roadKind = ROAD_SECTION_KINDS[
                 Math.floor(encounterRandom(match) * ROAD_SECTION_KINDS.length)];
+            if (type === 'van') event.cargo = 2 + Math.floor(encounterRandom(match) * 3);
+            if (card.id === 'tunnel_spikes') {
+                event.roadKind = 'tunnel';
+                const startLane = Math.min(2, event.lane);
+                const possible = [0, 1, 2].filter(offset => startLane + offset !== match.closedLane);
+                event.tunnelSpikes = {
+                    laneOffset: possible[Math.floor(encounterRandom(match) * possible.length)],
+                    columns: SPIKE_WIDTHS[Math.floor(encounterRandom(match) * SPIKE_WIDTHS.length)] /
+                        ROAD_DAMAGE_CELL_WIDTH,
+                    rows: 1 + Math.floor(encounterRandom(match) * Math.min(3, ROAD_DAMAGE_MAX_ROWS)),
+                    offsetY: Math.floor(encounterRandom(match) * 3) * 50 - 50
+                };
+            }
             match.waveObjects.push(event);
             occupied.add(type);
             if (!match.encounterExposure[type]) match.waveNovelty = type;

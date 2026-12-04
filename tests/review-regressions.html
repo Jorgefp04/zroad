@@ -26,6 +26,12 @@
     <p>De la prueba más reciente a la más antigua. Las fechas indican la última actualización
         registrada en Kanvas, en horario de Madrid.</p>
     <ol id="reviewCases">
+        <li><time datetime="2026-12-04T22:23:57Z">04/12/2026 23:23:57</time> - JG-127 - <a href="?soldiers=4#JG-127">4</a>, <a href="?soldiers=8#JG-127">8</a>, <a href="?soldiers=16#JG-127">16</a> o <a href="?soldiers=24#JG-127">24 soldados</a>. Mantén Arriba/Abajo o desliza el dedo en vertical varias etapas sin soltar; prueba cambio de sentido, bordes, pausa y repetir.</li>
+        <li><time datetime="2026-12-04T17:47:02Z">04/12/2026 18:47:02</time> - JG-121 - <a href="?seed=121#JG-121">Botiquín con vidas completas</a> · <a href="?seed=121&amp;auto=1#JG-121">Comprobar los tres casos</a>. Recoge botiquines con la vida completa, con una vida menos y con reserva; comprueba el HUD, muévete, pausa y repite.</li>
+        <li><time datetime="2026-12-04T13:41:52Z">04/12/2026 14:41:52</time> - PO-38 - <a href="?seed=38#PO-38">Menú inicial y modos</a> · <a href="?seed=38&amp;autostart=1#PO-38">Comprobar START</a>. Observa el ranking integrado, los ajustes y el modo Historia anunciado. Pulsa START para jugar el modo normal; repite en móvil.</li>
+        <li><time datetime="2026-12-04T13:24:26Z">04/12/2026 14:24:26</time> - <a href="?seed=116#JG-116">JG-116 - Puntos por obstáculos</a>. Dispara a cono, rueda, tronco, coche y barril. Comprueba el HUD, los impactos repetidos y los obstáculos que salen de pantalla; pausa y repite.</li>
+        <li><time datetime="2026-12-04T13:13:08Z">04/12/2026 14:13:08</time> - JG-91: <a href="?seed=91&amp;stage=advanced&amp;wave=16&amp;soldiers=4#JG-91">4</a>, <a href="?seed=91&amp;stage=advanced&amp;wave=16&amp;soldiers=8#JG-91">8</a> o <a href="?seed=91&amp;stage=advanced&amp;wave=16&amp;soldiers=24#JG-91">24 soldados</a>. Esquiva o cruza los pinchos del túnel, pausa y repite.</li>
+        <li><time datetime="2026-12-04T13:08:28Z">04/12/2026 14:08:28</time> - <a href="?seed=113&amp;stage=advanced&amp;wave=10#JG-113">JG-113 - Torreta tras jefe</a>. Derrota el jefe, elige torreta y carril, muévete, pausa y repite.</li>
         <li><time datetime="2026-12-03T12:50:44Z">03/12/2026 13:50:44</time> - <a href="#JG-111">JG-111 - Puente renovable</a>. Abre el primero con 5 impactos: cada disparo posterior añade 0,2 s, hasta 4 s restantes. Pulsa Siguiente puente para comprobar 6, 7... impactos; pausa y repite.</li>
         <li><time datetime="2026-12-03T12:27:21Z">03/12/2026 13:27:21</time> - JG-90 - <a href="?gate=lethal#JG-90">Puerta letal</a> - <a href="?gate=gain#JG-90">Puerta favorable</a>. Comprueba la cifra de soldados en la puerta sin el texto GAME OVER; recoge, pausa y repite.</li>
         <li><time datetime="2026-12-02T20:49:17Z">02/12/2026 21:49:17</time> · <a href="?seed=106&amp;stage=advanced&amp;wave=5#JG-106">JG-106 · Jefe 5</a> · <a href="?seed=106&amp;stage=advanced&amp;wave=25#JG-106">Jefe 25</a>. Observa giros con la misma semilla, cierra un lateral, esquiva, pausa y repite.</li>
@@ -213,6 +219,7 @@ const result = document.getElementById('result');
 const caseId = location.hash.slice(1).toUpperCase();
 if (caseId === 'JG-94' || caseId === 'JG-95') document.body.classList.add('boss-review');
 if (caseId === 'PO-37') document.body.classList.add('records-review');
+if (caseId === 'PO-38') document.body.classList.add('records-review');
 const reviewMotion = new EventTarget();
 reviewMotion.matches = false;
 if (['PO-13', 'PO-14', 'PO-24'].includes(caseId)) {
@@ -368,6 +375,11 @@ async function run() {
         'Abre la prueba con el identificador de tarea en el enlace.');
     await waitFor(() => typeof menuOverlay !== 'undefined' && menuOverlay, 'Phaser no inició.');
     const scene = game.scene.scenes[0];
+    if (id === 'PO-38') {
+        const detail = cases[id](scene);
+        result.textContent = 'PASS: ' + id + ' - Phaser ' + Phaser.VERSION + '\n' + detail;
+        return;
+    }
     if (id === 'JG-13') return runBalanceReview(scene);
     if (id === 'JG-17') {
         scene.input.keyboard.emit('keydown-ENTER');
@@ -445,7 +457,7 @@ async function run() {
     }
     scene.input.keyboard.emit('keydown-ENTER');
     assert(match.gameStarted, 'La partida no inició.');
-    if (!['PO-37', 'JG-94', 'JG-95', 'JG-89', 'JG-90', 'JG-78', 'JG-111', 'JG-74', 'JG-75', 'JG-79', 'JG-81', 'JG-76', 'JG-77', 'JG-86', 'JG-88', 'JG-99', 'JG-93'].includes(id) && !soldierPowerups.length)
+    if (!['PO-37', 'JG-94', 'JG-95', 'JG-89', 'JG-90', 'JG-78', 'JG-111', 'JG-113', 'JG-91', 'JG-116', 'JG-74', 'JG-75', 'JG-79', 'JG-81', 'JG-76', 'JG-77', 'JG-86', 'JG-88', 'JG-99', 'JG-93'].includes(id) && !soldierPowerups.length)
         spawnSoldierPowerup.call(scene);
     const detail = await cases[id](scene);
     result.textContent = 'PASS: ' + id + ' · Phaser ' + Phaser.VERSION + (detail ? '\n' + detail : '');

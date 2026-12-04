@@ -17,6 +17,21 @@ function handlePlayersShooting(time) {
     }
 }
 
+function updateTurrets(time) {
+    for (const turret of turrets) {
+        if (!turret.active) continue;
+        if (roadBlocksSweep(turret) || zombies.children.entries.some(zombie => zombie.active &&
+            checkCollision(turret, zombie))) {
+            turret.destroy();
+            continue;
+        }
+        if (time <= turret.nextShotAt) continue;
+        shootBulletFrom.call(this, turret);
+        turret.nextShotAt = time + match.currentFireRate * TURRET_FIRE_MULTIPLIER;
+    }
+    turrets = turrets.filter(turret => turret.active);
+}
+
 function shootWhenReady(soldier, time) {
     if (time <= soldier.nextShotAt) return;
     shootBulletFrom.call(this, soldier);
@@ -218,6 +233,7 @@ function checkCollision(obj1, obj2) {
 function removeZombie(zombie) {
     if (!zombie.active) return;
     zombie.healthBar?.destroy();
+    zombie.cargoLabel?.destroy();
     zombie.destroy();
     match.zombiesInWave--;
 }
@@ -308,6 +324,7 @@ function damageZombie(zombie, damage, completeWave = true) {
             }
         }
         removeZombie(zombie);
+        if (zombie.type === 'van') releaseVanCargo.call(this, zombie);
         if (zombie.type === 'medic') {
             const roll = ZDWavePlanner.medicDropRoll(match.encounterSeed,
                 match.currentWave, ++match.medicKills);
@@ -335,6 +352,26 @@ function damageZombie(zombie, damage, completeWave = true) {
     }
 }
 
+function releaseVanCargo(van) {
+    const cargo = van.cargo || 0;
+    const width = ZOMBIE_TYPES.normal.width;
+    const landingY = Math.min(van.y - 160, GAME_HEIGHT - 360);
+    const available = Array.from({ length: ZOMBIE_SPAWN_LANES }, (_, lane) => getLaneCenter(lane))
+        .filter(x => !closedLaneBlocks(x, width) &&
+            !roadBlocksEntry({ x, y: landingY, width, height: ZOMBIE_TYPES.normal.height }) &&
+            (!['tunnel', 'rail'].includes(roadSection?.kind) ||
+                (x - width / 2 >= roadSection.left && x + width / 2 <= roadSection.right)));
+    if (!available.length) available.push(GAME_WIDTH / 2);
+    available.sort((a, b) => Math.abs(a - van.x) - Math.abs(b - van.x));
+    for (let i = 0; i < cargo; i++) {
+        const x = available[i % available.length];
+        spawnZombie.call(this, 'normal', x);
+        const passenger = zombies.children.entries.at(-1);
+        passenger.y = landingY - Math.floor(i / available.length) * 68;
+        passenger.healthBar.y = passenger.y - passenger.height / 2 - 8;
+    }
+}
+
 function processBulletPowerupHit(bullet, gate) {
     bullet.destroy();
     gate.value++;
@@ -349,12 +386,18 @@ function collectPowerup(player, powerup) {
 
     if (type === PICKUP_TYPES.MEDKIT) {
         medkitMarker.setVisible(false);
-        if (match.bossUpgrades.reserve && match.lives === STARTING_LIVES &&
+        const fullLives = match.lives >= STARTING_LIVES;
+        if (fullLives) {
+            match.score += MEDKIT_FULL_LIVES_REWARD;
+            updateScoreDisplay();
+        }
+        if (match.bossUpgrades.reserve && fullLives &&
             !match.reserveMedkit) {
             match.reserveMedkit = true;
             livesText.setText('Lives: ' + match.lives + ' [+]');
-            showUpgradeText.call(this, 'BOTIQUÍN EN RESERVA');
-        } else restoreLife.call(this);
+            showUpgradeText.call(this, 'BOTIQUÍN EN RESERVA\n+100 PUNTOS');
+        } else if (fullLives) showUpgradeText.call(this, '+100 PUNTOS');
+        else restoreLife.call(this);
     } else if (type === PICKUP_TYPES.PIERCING) {
         match.piercingUntil = simulationTime() + PIERCING_DURATION;
         updatePiercing(simulationTime());

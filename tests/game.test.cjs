@@ -213,7 +213,7 @@ test('JG-95 sorteo independiente reproducible, distinto y limitado en 200 semill
         h.set('match.encounterSeed', seed);
         for (const option of h.call('drawBossRewards')) lateRewards.add(option);
     }
-    assert.equal(lateRewards.size, 17);
+    assert.equal(lateRewards.size, 18);
     h.set('match.bossUpgrades.caliber', 2);
     h.set('match.bossUpgrades.reinforcement', 2);
     h.set('match.soldierLimit', 24);
@@ -249,6 +249,79 @@ test('JG-95 los niveles y las opciones inválidas no conceden recompensas', () =
     h.call('chooseBossReward', 'reinforcement');
     assert.equal(h.get('match.soldierLimit'), before + 2);
     assert.equal(h.get('match.bossUpgrades.reinforcement'), 1);
+});
+
+test('JG-113 la torreta elige carril, dispara a mitad de cadencia y sobrevive a pinchos', () => {
+    const h = harness(); h.call('startGame');
+    h.set('match.currentWave', 10);
+    h.set('match.bossRewardPending', true);
+    h.set('match.bossRewardOptions', ['turret', 'damage']);
+    h.set('bossRewardOverlay', h.call('createBossRewardOverlay', ['turret', 'damage']));
+    assert.equal(h.call('chooseBossReward', 'turret'), false);
+    assert.equal(h.get('match.turretPlacementPending'), true);
+    assert.equal(h.call('finishTurretChoice', 4), true);
+    const turret = h.get('turrets[0]');
+    assert.equal(turret.x, h.call('getLaneCenter', 4));
+    assert.equal(h.get('match.numSoldiers'), 1);
+    h.call('updateTurrets', 1);
+    assert.equal(h.get('bullets.children.entries').length, 1);
+    assert.equal(h.get('bullets.children.entries[0].damage'), h.get('match.bulletDamage'));
+    const next = turret.nextShotAt;
+    assert.equal(next, 1 + h.get('match.currentFireRate') * 2);
+    h.call('updateTurrets', next);
+    assert.equal(h.get('bullets.children.entries').length, 1);
+    h.call('updateTurrets', next + 1);
+    assert.equal(h.get('bullets.children.entries').length, 2);
+    h.set('spikeStrip', { shape: { x: turret.x, y: turret.y, width: 96, height: 60 } });
+    h.call('updateTurrets', next + 2);
+    assert.equal(turret.active, true);
+    h.set('spikeStrip', null);
+    h.call('spawnRoadSection', 'tunnel', 0, 3);
+    h.set('roadSection.y', turret.y);
+    h.call('updateTurrets', next + 3);
+    assert.equal(turret.active, false);
+});
+
+test('JG-91 el túnel hiere una vez solo a los soldados tocados con 4, 8 y 24', () => {
+    for (const [count, profile] of [[4, 'wide'], [8, 'balanced'], [24, 'compact']]) {
+        const h = harness({}, profile); h.call('startGame');
+        h.set('match.soldierLimit', 24);
+        h.set('match.numSoldiers', count);
+        h.call('updateSoldiersFormation');
+        assert.equal(h.call('spawnRoadSection', 'tunnel', 1, 3,
+            { laneOffset: 1, columns: 3, rows: 3, offsetY: 0 }), true);
+        const soldiers = [...h.get('players.children.entries')];
+        soldiers[0].x = h.call('getLaneCenter', 1);
+        h.set('roadSection.y', soldiers[Math.floor(count / 2)].y);
+        h.set('roadSection.tunnelSpike.shape.y', h.get('roadSection.y'));
+        const shape = h.get('roadSection.tunnelSpike.shape');
+        const touched = soldiers.filter(soldier => h.get('ZDCollisionRules')
+            .sweepsObstacle(soldier, soldier.x, soldier.x, shape)).length;
+        assert.ok(touched > 0 && touched < count, `Perfil ${profile}: ${touched}/${count}`);
+        h.call('applyTunnelSpikeContact');
+        assert.equal(h.get('match.numSoldiers'), count - touched);
+        assert.equal(h.get('match.spikeLosses'), touched);
+        assert.equal(h.get('match.soldierLimit'), 24);
+        h.call('applyTunnelSpikeContact');
+        assert.equal(h.get('match.spikeLosses'), touched);
+        assert.equal(h.get('match.gameOver'), false);
+        h.call('togglePause');
+        const tick = h.get('match.simulationTick');
+        h.call('update', 0, 100);
+        assert.equal(h.get('match.simulationTick'), tick);
+        h.call('create');
+        assert.equal(h.get('roadSection'), null);
+        assert.equal(h.get('match.spikeLosses'), 0);
+    }
+});
+
+test('JG-91 el túnel impide entradas en el carril dañado y ofrece otros', () => {
+    const h = harness(); h.call('startGame');
+    h.call('spawnRoadSection', 'tunnel', 1, 3,
+        { laneOffset: 1, columns: 3, rows: 2, offsetY: -50 });
+    const entry = { y: -250, width: 25, height: 25, speed: 3 };
+    assert.equal(h.call('roadBlocksEntry', { ...entry, x: h.call('getLaneCenter', 2) }), true);
+    assert.equal(h.call('roadBlocksEntry', { ...entry, x: h.call('getLaneCenter', 1) }), false);
 });
 
 test('BACK UP incorpora dos soldados al instante y respeta el máximo actual', () => {
@@ -296,6 +369,49 @@ test('JG-95 veneno y frío conservan pulsos y ralentización', () => {
     h.call('updateEntities');
     assert.ok(zombie.health < health);
     assert.equal(zombie.poisonNext, 2000);
+});
+
+test('JG-121 botiquín con vidas completas concede 100 puntos una vez y conserva la reserva', () => {
+    for (const reserve of [false, true]) {
+        let finalScore;
+        const h = harness({ zroadRecords: {
+            showMenu() {}, hide() {}, showGameOver(score) { finalScore = score; }
+        } });
+        h.call('startGame');
+        h.set('match.score', 25);
+        if (reserve) h.set('match.bossUpgrades.reserve', 1);
+        h.call('createPickup', 250, 300, h.get('PICKUP_TYPES.MEDKIT'));
+        const pickup = h.get('powerups.children.entries').at(-1);
+        const soldier = h.get('players.children.entries[0]');
+        h.call('collectPowerup', soldier, pickup);
+        assert.equal(h.get('match.score'), 125);
+        assert.equal(h.get('scoreText.text'), 'Score: 125');
+        assert.equal(h.get('match.lives'), h.get('STARTING_LIVES'));
+        assert.equal(h.get('match.livesRecovered'), 0);
+        assert.equal(h.get('match.reserveMedkit'), reserve);
+        h.call('collectPowerup', soldier, pickup);
+        assert.equal(h.get('match.score'), 125);
+        h.call('triggerGameOver');
+        assert.equal(finalScore, 125);
+    }
+});
+
+test('JG-121 botiquín que cura o desaparece sin recogerse no da puntos', () => {
+    const h = harness(); h.call('startGame');
+    const soldier = h.get('players.children.entries[0]');
+    h.call('createPickup', 250, 300, h.get('PICKUP_TYPES.MEDKIT'));
+    const lost = h.get('powerups.children.entries').at(-1);
+    lost.destroy();
+    assert.equal(h.get('match.score'), 0);
+    h.set('match.lives', h.get('STARTING_LIVES') - 1);
+    h.set('match.bossUpgrades.reserve', 1);
+    h.call('createPickup', 250, 300, h.get('PICKUP_TYPES.MEDKIT'));
+    const heal = h.get('powerups.children.entries').at(-1);
+    h.call('collectPowerup', soldier, heal);
+    assert.equal(h.get('match.lives'), h.get('STARTING_LIVES'));
+    assert.equal(h.get('match.livesRecovered'), 1);
+    assert.equal(h.get('match.score'), 0);
+    assert.equal(h.get('match.reserveMedkit'), false);
 });
 
 test('JG-95 un botiquín sobrante se guarda y recupera una vida perdida', () => {
@@ -822,6 +938,7 @@ function harness(window = {}, formationProfile) {
                 const container = new FakeObject(x, y);
                 container.childrenList = children;
                 container.list = children;
+                container.add = child => { container.list.push(child); return container; };
                 return container;
             },
             line: (x, y) => new FakeObject(x, y)
@@ -3612,8 +3729,52 @@ test('JG-66 una explosión que termina la oleada avanza una sola vez tras todas 
     h.call('hitBarrel', bullet);
     assert.equal(h.get('match.currentWave'), 7);
     assert.equal(h.get('match.zombiesInWave'), 0);
-    assert.equal(h.get('match.score'), 20);
+    assert.equal(h.get('match.score'), 25);
     assert.equal(h.get('barrel'), null);
+});
+
+test('JG-116 cada obstáculo destruido puntúa una vez; salir de pantalla no puntúa', () => {
+    for (const [kind, points] of Object.entries({ cone: 2, tire: 3, log: 8, car: 12 })) {
+        const h = harness(); h.call('startGame'); h.call('clearSoldierPowerups');
+        h.set('match.currentWave', 12);
+        h.call('spawnBarricade', 2, kind);
+        const obstacle = h.get('barricade');
+        assert.ok(obstacle, kind + ' debe aparecer');
+        h.call('hitBarricade', fakeBullet(h, obstacle.shape.x, obstacle.shape.y, obstacle.health));
+        assert.equal(h.get('barricade'), null);
+        assert.equal(h.get('match.score'), points, kind);
+        assert.equal(h.get('scoreText').text, 'Score: ' + points);
+        h.call('damageBarricade', 99);
+        assert.equal(h.get('match.score'), points, kind + ' no se duplica');
+        const offscreen = harness(); offscreen.call('startGame');
+        offscreen.set('match.currentWave', 12);
+        offscreen.call('spawnBarricade', 2, kind);
+        assert.ok(offscreen.get('barricade'), kind + ' debe aparecer para salir');
+        offscreen.get('barricade').shape.y = 900;
+        offscreen.call('updateBarricade');
+        assert.equal(offscreen.get('barricade'), null);
+        assert.equal(offscreen.get('match.score'), 0, kind + ' fuera de pantalla');
+    }
+});
+
+test('JG-116 el barril da puntos una vez y su explosión suma el tronco destruido', () => {
+    const h = harness(); h.call('startGame'); h.call('clearSoldierPowerups');
+    h.set('match.currentWave', 12);
+    h.call('spawnBarricade', 2, 'log');
+    h.get('barricade').health = 8;
+    h.call('spawnBarrel');
+    const barrel = h.get('barrel');
+    assert.ok(barrel);
+    h.call('hitBarrel', fakeBullet(h, barrel.shape.x, barrel.shape.y, barrel.health));
+    assert.equal(h.get('barrel'), null);
+    assert.equal(h.get('barricade'), null);
+    assert.equal(h.get('match.score'), 13);
+    assert.equal(h.get('scoreText').text, 'Score: 13');
+    h.call('hitBarrel', fakeBullet(h, barrel.shape.x, barrel.shape.y, 3));
+    h.call('damageBarricade', 30);
+    assert.equal(h.get('match.score'), 13);
+    h.call('triggerGameOver');
+    assert.equal(h.get('scoreText').text, 'Final Score: 13');
 });
 
 
@@ -4235,6 +4396,86 @@ test('JG-101 conserva la formación al salir de ambos bordes y al perder soldado
     }
 });
 
+test('JG-127 mantener flechas repite etapas con cadencia fija y soltar o pausar detiene el cambio', () => {
+    for (const count of [1, 4, 8, 16, 24]) {
+        const h = harness(); h.call('startGame'); h.call('clearSoldierPowerups');
+        h.set('match.soldierLimit', 24); h.set('match.numSoldiers', count);
+        h.call('updateSoldiersFormation');
+        const key = h.scene.input.keyboard;
+        key.emit('keydown-UP', { repeat: false });
+        const first = h.get('match.edgeFormationStep');
+        key.emit('keydown-UP', { repeat: true });
+        h.set('match.simulationTick', 14); h.call('handlePlayersMovement');
+        assert.equal(h.get('match.edgeFormationStep'), first);
+        h.set('match.simulationTick', 15); h.call('handlePlayersMovement');
+        const second = h.get('match.edgeFormationStep');
+        assert.ok(second === first || second === first + 1);
+        h.set('match.simulationTick', 25); h.call('handlePlayersMovement');
+        const third = h.get('match.edgeFormationStep');
+        assert.ok(third === second || third === second + 1);
+        key.emit('keyup-UP');
+        h.set('match.simulationTick', 50); h.call('handlePlayersMovement');
+        assert.equal(h.get('match.edgeFormationStep'), third);
+        key.emit('keydown-DOWN', { repeat: false });
+        assert.ok(h.get('match.edgeFormationStep') <= third);
+        h.call('togglePause');
+        const paused = h.get('match.edgeFormationStep');
+        h.set('match.simulationTick', 100); h.call('handlePlayersMovement');
+        assert.equal(h.get('match.edgeFormationStep'), paused);
+        h.call('togglePause');
+        key.emit('keydown-DOWN', { repeat: true });
+        h.set('match.simulationTick', 115); h.call('handlePlayersMovement');
+        assert.equal(h.get('match.edgeFormationStep'), paused);
+        assert.equal(h.get('match.formationKeyDirection'), 0);
+    }
+});
+
+test('JG-127 un gesto largo recorre varias etapas y puede invertir sentido sin levantar el dedo', () => {
+    const h = harness(); h.call('startGame'); h.call('clearSoldierPowerups');
+    h.set('match.soldierLimit', 24); h.set('match.numSoldiers', 8);
+    h.call('updateSoldiersFormation');
+    const drag = (name, x, y) => h.scene.input.emit(name,
+        { id: 1, x, y, isDown: name !== 'pointerup' });
+    drag('pointerdown', 260, 500);
+    drag('pointermove', 260, 466);
+    assert.equal(h.get('match.edgeFormationStep'), 1);
+    drag('pointermove', 260, 466);
+    assert.equal(h.get('match.edgeFormationStep'), 1);
+    drag('pointermove', 260, 398);
+    assert.equal(h.get('match.edgeFormationStep'), 3);
+    drag('pointermove', 260, 432);
+    assert.equal(h.get('match.edgeFormationStep'), 2);
+    drag('pointermove', 260, 500);
+    assert.equal(h.get('match.edgeFormationStep'), 0);
+    drag('pointerup', 260, 500);
+    drag('pointermove', 260, 330);
+    assert.equal(h.get('match.edgeFormationStep'), 0);
+});
+
+test('JG-127 la repetición no atraviesa peligros ni duplica el cambio junto a un borde', () => {
+    const h = harness(); h.call('startGame'); h.call('clearSoldierPowerups');
+    h.set('match.soldierLimit', 24); h.set('match.numSoldiers', 8);
+    h.call('updateSoldiersFormation');
+    const soldiers = h.get('players.children.entries');
+    const slots = h.call('getFormationSlots', 8, h.get('GAME_WIDTH') / 2, 0, 1);
+    const index = slots.findIndex((slot, i) => slot.y !== soldiers[i].y);
+    const shape = h.scene.add.circle((soldiers[index].x + slots[index].x) / 2,
+        (soldiers[index].y + slots[index].y) / 2, 3);
+    h.set('spikeStrip', { shape });
+    const key = h.scene.input.keyboard;
+    key.emit('keydown-UP', { repeat: false });
+    h.set('match.simulationTick', 15); h.call('handlePlayersMovement');
+    assert.equal(h.get('match.edgeFormationStep'), 0);
+    h.set('spikeStrip', null);
+    h.set('match.simulationTick', 25); h.call('handlePlayersMovement');
+    assert.equal(h.get('match.edgeFormationStep'), 1);
+    h.call('moveSoldiers', -1000, true, true);
+    assert.equal(h.get('match.edgeFormationStep'), 1);
+    key.emit('keyup-UP');
+    h.call('resetGameState');
+    assert.equal(h.get('match.formationKeyDirection'), 0);
+});
+
 test('JG-93 flechas recorren formaciones válidas sin repetir, también junto al borde', () => {
     for (const count of [1, 4, 8, 16, 24]) {
         const h = harness(); h.call('startGame'); h.call('clearSoldierPowerups');
@@ -4248,6 +4489,7 @@ test('JG-93 flechas recorren formaciones válidas sin repetir, también junto al
             const previous = h.get('match.edgeFormationStep');
             key.emit('keydown-UP', { repeat: false });
             const current = h.get('match.edgeFormationStep');
+            key.emit('keyup-UP');
             assert.ok(current === previous || current === previous + 1);
             steps += current - previous;
             assert.deepEqual(soldiers.map(s => s.y),
@@ -4260,7 +4502,10 @@ test('JG-93 flechas recorren formaciones válidas sin repetir, también junto al
             JSON.stringify(h.call('getFormationRows', count, 1)), `soldados ${count}`);
         key.emit('keydown-UP', { repeat: true });
         assert.equal(h.get('match.edgeFormationStep'), steps);
-        for (let i = 0; i < steps; i++) key.emit('keydown-DOWN', { repeat: false });
+        for (let i = 0; i < steps; i++) {
+            key.emit('keydown-DOWN', { repeat: false });
+            key.emit('keyup-DOWN');
+        }
         assert.equal(h.get('match.edgeFormationStep'), 0);
         assert.deepEqual(soldiers.map(s => s.x), before);
         key.emit('keydown-DOWN', { repeat: false });
@@ -4268,7 +4513,9 @@ test('JG-93 flechas recorren formaciones válidas sin repetir, también junto al
         h.call('moveSoldiers', -1000, true);
         key.emit('keydown-UP', { repeat: false });
         assert.ok(h.get('match.edgeFormationStep') >= 1 || steps === 0);
+        key.emit('keyup-UP');
         key.emit('keydown-DOWN', { repeat: false });
+        key.emit('keyup-DOWN');
         h.call('togglePause');
         const pausedStep = h.get('match.edgeFormationStep');
         key.emit('keydown-UP', { repeat: false });
@@ -4291,12 +4538,12 @@ test('JG-93 un gesto vertical da un paso y el arrastre horizontal mantiene su di
     drag('pointermove', 265, 410);
     assert.equal(h.get('match.edgeFormationStep'), 1);
     drag('pointermove', 270, 320);
-    assert.equal(h.get('match.edgeFormationStep'), 1);
+    assert.equal(h.get('match.edgeFormationStep'), 4);
     drag('pointerup', 270, 320);
     drag('pointerdown', 260, 320);
-    drag('pointermove', 260, 380);
+    drag('pointermove', 260, 460);
     assert.equal(h.get('match.edgeFormationStep'), 0);
-    drag('pointerup', 260, 380);
+    drag('pointerup', 260, 460);
     const x = h.get('players.children.entries[0].x');
     drag('pointerdown', 260, 430);
     drag('pointermove', 320, 431);

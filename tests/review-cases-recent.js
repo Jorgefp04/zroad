@@ -8,6 +8,238 @@ function prepareAdvancedEncounterReview(scene) {
 }
 
 const cases = {
+    'JG-127'(scene) {
+        return cases['JG-93'](scene) + ' Mantén pulsada Arriba o Abajo para pasar varias ' +
+            'etapas con una sola pulsación. En móvil, sigue deslizando el dedo verticalmente ' +
+            'para cambiar más etapas y vuelve en sentido contrario sin levantarlo. ' +
+            'Si dejas el dedo quieto no cambia; en los bordes no debe saltar dos etapas a la vez.';
+    },
+    'JG-121'(scene) {
+        clearRoadSection(); clearSpikeStrip(); clearSoldierPowerups();
+        clearBarricade.call(scene); clearBarrel();
+        powerups.clear(true, true);
+        match.waveObjects = [];
+        match.lastSpawn = Infinity;
+        match.zombiesPerWave = 1;
+        match.zombiesSpawned = 0;
+        nextLightObstacleAt = Infinity;
+        const soldier = players.children.entries[0];
+        const choices = [
+            ['Vidas completas (+100)', true, false],
+            ['Curar una vida (+0)', false, false],
+            ['Vidas completas + reserva (+100)', true, true]
+        ];
+        const controls = document.createElement('div');
+        const status = document.createElement('p');
+        const replay = document.getElementById('replay');
+        replay.hidden = false;
+        replay.onclick = () => location.reload();
+        replay.after(controls, status);
+        let pending = null;
+        function prepare(full, reserve, collectNow = false) {
+            powerups.clear(true, true);
+            match.lives = full ? STARTING_LIVES : STARTING_LIVES - 1;
+            match.reserveMedkit = false;
+            match.bossUpgrades.reserve = reserve ? 1 : 0;
+            livesText.setText('Lives: ' + match.lives);
+            medkitMarker.setVisible(false);
+            const before = match.score;
+            assert(createPickup.call(scene, getLaneCenter(2), soldier.y - 160,
+                PICKUP_TYPES.MEDKIT), 'No se pudo crear el botiquín.');
+            const pickup = powerups.children.entries.at(-1);
+            if (collectNow) collectPowerup.call(scene, soldier, pickup);
+            pending = { pickup, before, full, reserve };
+            status.textContent = 'Botiquín visible: espera a recogerlo; puntos antes: ' + before;
+            return pickup;
+        }
+        scene.events.on('postupdate', () => {
+            if (!pending || pending.pickup.active) return;
+            const { before, full, reserve } = pending;
+            if (pending.pickup.y > GAME_HEIGHT) {
+                assert(match.score === before, 'Un botiquín no recogido no da puntos.');
+                status.textContent = 'El botiquín salió de pantalla sin sumar puntos. Elige otro caso.';
+                pending = null;
+                return;
+            }
+            assert(match.score === before + (full ? 100 : 0) &&
+                match.lives === STARTING_LIVES && match.reserveMedkit === reserve,
+                'Puntuación, curación o reserva incorrecta al recoger el botiquín.');
+            assert(scoreText.text === 'Score: ' + match.score,
+                'La puntuación debe actualizarse en el HUD.');
+            status.textContent = `Recogido: ${full ? '+100 puntos' : '+1 vida'}, ` +
+                `reserva: ${reserve ? 'sí' : 'no'}; total ${match.score}.`;
+            pending = null;
+        });
+        choices.forEach(([label, full, reserve]) => {
+            const button = document.createElement('button');
+            button.textContent = label;
+            button.onclick = () => prepare(full, reserve);
+            controls.append(button);
+        });
+        if (new URLSearchParams(location.search).get('auto') === '1') {
+            for (const [, full, reserve] of choices) {
+                const before = match.score;
+                const pickup = prepare(full, reserve, true);
+                const score = match.score;
+                assert(score === before + (full ? 100 : 0) &&
+                    scoreText.text === 'Score: ' + score &&
+                    match.lives === STARTING_LIVES && match.reserveMedkit === reserve,
+                    'La recogida debe dar puntos solo con vidas completas y actualizar HUD, vidas y reserva.');
+                collectPowerup.call(scene, soldier, pickup);
+                assert(match.score === score, 'Un botiquín recogido solo puede puntuar una vez.');
+            }
+            prepare(true, false);
+        } else prepare(true, false);
+        return 'Recoge el botiquín y comprueba el HUD. Usa los botones para probar ' +
+            'vidas completas, curación y reserva; muévete, pausa y repite.';
+    },
+    'PO-38'(scene) {
+        const children = menuOverlay.list;
+        const modeTitle = children.find(child => child.text === 'CHOOSE MODE');
+        const start = children.find(child => child.text?.startsWith('START'));
+        const story = children.find(child => child.text?.startsWith('STORY'));
+        assert(modeTitle && start && story && rankingMenuView?.title.visible,
+            'El menú inicial debe reunir los modos y el ranking en la pantalla de START.');
+        assert(start.input?.enabled && !story.input,
+            'Solo el modo normal debe poder iniciar una partida.');
+        const items = [rankingMenuView.retry, modeTitle, start, story,
+            menuMotionText, menuVolumeText];
+        for (const item of items) {
+            const bounds = item.getBounds();
+            assert(bounds.left >= 0 && bounds.right <= GAME_WIDTH &&
+                bounds.top >= 0 && bounds.bottom <= GAME_HEIGHT,
+                'Los controles y textos deben caber dentro de la pantalla en móvil.');
+        }
+        assert(start.getBounds().bottom < story.getBounds().top &&
+            story.getBounds().bottom < menuMotionText.getBounds().top &&
+            menuMotionText.getBounds().bottom < menuVolumeText.getBounds().top,
+            'Las opciones y los ajustes deben estar separados para tocarlos sin errores.');
+        const previousMotion = menuMotionText.text;
+        menuMotionText.emit('pointerdown');
+        assert(menuMotionText.text !== previousMotion && !match.gameStarted,
+            'El ajuste de movimiento debe seguir accesible desde el menú.');
+        const previousVolume = menuVolumeText.text;
+        menuVolumeText.emit('pointerdown');
+        assert(menuVolumeText.text !== previousVolume && !match.gameStarted,
+            'El volumen debe seguir accesible desde el menú.');
+        const replay = document.getElementById('replay');
+        replay.hidden = false;
+        replay.onclick = () => location.reload();
+        if (new URLSearchParams(location.search).get('autostart') === '1') {
+            start.emit('pointerdown');
+            assert(match.gameStarted && !start.active && !menuOverlay && !rankingMenuView,
+                'Tocar el modo normal debe iniciar el juego y cerrar el menú y ranking.');
+            return 'Partida normal iniciada desde START. Muévete con flechas o arrastre, ' +
+                'pausa y usa Repetir para volver al menú.';
+        }
+        return 'Menú visible: observa el ranking, los dos modos y los ajustes. ' +
+            'Pulsa START en la pantalla para jugar; muévete, pausa y usa Repetir para volver.';
+    },
+    'JG-116'(scene) {
+        clearRoadSection(); clearSpikeStrip(); clearSoldierPowerups();
+        match.currentWave = 12;
+        match.waveObjects = [];
+        match.lastSpawn = Infinity;
+        match.zombiesPerWave = 1;
+        match.zombiesSpawned = 0;
+        nextLightObstacleAt = Infinity;
+        match.bulletDamage = 8;
+        match.numSoldiers = Math.min(match.soldierLimit, 4);
+        updateSoldiersFormation.call(scene);
+        updateSoldierCountDisplay();
+        updateStatsDisplay();
+        const kinds = ['cone', 'tire', 'log', 'barrel', 'car'];
+        let next = 0;
+        const button = document.createElement('button');
+        const status = document.createElement('p');
+        const replay = document.getElementById('replay');
+        replay.hidden = false;
+        replay.onclick = () => location.reload();
+        replay.after(button, status);
+        button.onclick = () => {
+            if (barricade || barrel) return;
+            const kind = kinds[next % kinds.length];
+            const previousScore = match.score;
+            if (kind === 'barrel') {
+                spawnBarricade.call(scene, 2, 'log');
+                assert(barricade, 'No se pudo colocar el tronco del barril.');
+                barricade.shape.y = 265;
+                barricade.label?.setPosition(barricade.shape.x, barricade.shape.y);
+                spawnBarrel.call(scene);
+                assert(barrel, 'No se pudo colocar el barril.');
+            } else {
+                spawnBarricade.call(scene, 2, kind);
+                assert(barricade, 'No se pudo colocar ' + kind);
+                barricade.shape.y = 265;
+                barricade.label?.setPosition(barricade.shape.x, barricade.shape.y);
+            }
+            assert(match.score === previousScore, 'Aparecer no debe dar puntos.');
+            next++;
+            button.disabled = true;
+            status.textContent = `Dispara al ${kind}; puntuación inicial ${previousScore}.`;
+        };
+        button.textContent = 'Mostrar cono';
+        scene.events.on('postupdate', () => {
+            button.disabled = !!(barricade || barrel);
+            button.textContent = 'Mostrar ' + kinds[next % kinds.length];
+            status.textContent = `Puntos: ${match.score} (HUD: ${scoreText.text}). ` +
+                `Obstáculo: ${barricade?.kind || (barrel ? 'barril' : 'ninguno')}. ` +
+                'Cono +2, rueda +3, tronco +8, coche +12 y barril +5.';
+        });
+        button.click();
+        return 'Dispara a cada obstáculo, comprueba los puntos en el HUD y que no se suman ' +
+            'por cada impacto ni cuando se va fuera de pantalla. El barril puede destruir ' +
+            'también el tronco. Pulsa Mostrar para el siguiente; flechas, pausa y Repetir.';
+    },
+    'JG-91'(scene) {
+        cases['JG-74'](scene);
+        const params = new URLSearchParams(location.search);
+        const count = Number(params.get('soldiers')) || 8;
+        assert([4, 8, 24].includes(count), 'Prueba con 4, 8 o 24 soldados.');
+        clearRoadSection(); clearSpikeStrip(); clearSoldierPowerups();
+        match.waveObjects = [];
+        match.lastSpawn = Infinity;
+        match.zombiesSpawned = 0;
+        match.zombiesPerWave = 1;
+        nextLightObstacleAt = Infinity;
+        match.soldierLimit = 24;
+        match.numSoldiers = count;
+        match.lives = Math.max(8, match.lives);
+        livesText.setText('Lives: ' + match.lives);
+        updateSoldiersFormation.call(scene);
+        updateSoldierCountDisplay();
+        const descriptor = { laneOffset: 1, columns: 3, rows: 3, offsetY: -50 };
+        assert(spawnRoadSection.call(scene, 'tunnel', 1, 3, descriptor), 'Túnel no disponible.');
+        roadSection.y = 100;
+        roadSection.tunnelSpike.shape.y = roadSection.y + descriptor.offsetY;
+        drawRoadSection();
+        const status = document.createElement('p');
+        document.getElementById('replay').after(status);
+        scene.events.on('postupdate', () => {
+            status.textContent = `Soldados ${match.numSoldiers}/24; bajas por pinchos ${match.spikeLosses}; ` +
+                `carril peligroso ${roadSection?.tunnelSpike?.lane + 1 || 'superado'}.`;
+        });
+        game.loop.wake();
+        return `Túnel con pinchos en el carril 3: ${count} soldados y capacidad máxima de 24. ` +
+            'Mantén la formación fuera del asfalto rojo; puedes atravesarlo para perder solo ' +
+            'los soldados tocados. Flechas o arrastre; Esc para pausar y Repetir para reiniciar. ' +
+            'Prueba también ?soldiers=4, ?soldiers=8 o ?soldiers=24 y ?formation=compact/wide.';
+    },
+    'JG-113'(scene) {
+        const detail = cases['JG-94'](scene);
+        let offered = false;
+        scene.events.on('postupdate', () => {
+            if (!offered && match.bossRewardPending && bossRewardOverlay) {
+                offered = true;
+                match.bossRewardOptions = ['turret', 'damage'];
+                bossRewardOverlay.destroy();
+                bossRewardOverlay = createBossRewardOverlay.call(scene, match.bossRewardOptions);
+            }
+        });
+        return detail + ' Tras derrotar al jefe elige TORRETA, toca uno de los cinco carriles ' +
+            '(o pulsa 1-5), esquiva obstaculos con la formacion y observa que la torreta sigue fija. ' +
+            'Los pinchos no la dañan; las paredes del tunel y los cortes si. Repite la semilla.';
+    },
     'JG-105'(scene) {
         const detail = cases['JG-74'](scene);
         match.currentWave = Number(new URLSearchParams(location.search).get('wave')) || 12;

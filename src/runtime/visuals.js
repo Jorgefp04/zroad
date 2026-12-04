@@ -24,7 +24,24 @@ function createGameTextures() {
         art.generateTexture(phase === 0 ? 'soldier' : 'soldier-step-' + phase, PLAYER_WIDTH, PLAYER_HEIGHT);
     }
 
+    art.clear().fillStyle(0x203638).fillCircle(18, 19, 17);
+    art.fillStyle(0x7b9568).fillCircle(18, 19, 13);
+    art.fillStyle(0x293d3b).fillCircle(18, 19, 8);
+    art.fillStyle(0xe4c580).fillRect(15, 2, 6, 16);
+    art.fillStyle(0xa6c8c0).fillRect(17, 1, 2, 12);
+    art.generateTexture('turret', 36, 38);
+
+    {
+        const { width, height } = ZOMBIE_TYPES.van;
+        art.clear().fillStyle(0x1b262f).fillRoundedRect(2, 4, width - 4, height - 8, 8);
+        art.fillStyle(0x718c9b).fillRoundedRect(6, 8, width - 12, height - 16, 5);
+        art.fillStyle(0xb9d9db).fillRect(12, 14, width - 24, 16);
+        art.fillStyle(0x202c32).fillRect(10, height - 25, width - 20, 12);
+        art.fillStyle(0xffc478).fillRect(7, height - 12, 10, 5).fillRect(width - 17, height - 12, 10, 5);
+        art.generateTexture('zombie-van', width, height);
+    }
     for (const [type, { width, height, color }] of Object.entries(ZOMBIE_TYPES)) {
+        if (type === 'van') continue;
         const fast = type === 'fast';
         const boss = type === 'boss';
         const broad = type === 'tough' || boss;
@@ -291,6 +308,18 @@ function drawRoadSection() {
         }
     }
     marker.setText(kind === 'cut' ? 'ROAD GAP ↓' : kind === 'tunnel' ? 'TUNNEL ↓' : 'GUARDRAIL ↓');
+    if (roadSection.tunnelSpike) {
+        const { shape } = roadSection.tunnelSpike;
+        const x = shape.x - shape.width / 2;
+        const y = shape.y - shape.height / 2;
+        art.fillStyle(0x672c37).fillRect(x, y, shape.width, shape.height);
+        for (let row = y; row < y + shape.height; row += 15)
+            for (let col = x + 3; col < x + shape.width - 6; col += 12) {
+                art.fillStyle(0x141b1d).fillTriangle(col, row + 12, col + 6, row + 2, col + 12, row + 12);
+                art.lineStyle(1, 0xffae79).lineBetween(col + 6, row + 2, col + 12, row + 12);
+            }
+        marker.setText('TUNNEL: DAMAGE LANE ' + (roadSection.tunnelSpike.lane + 1));
+    }
     if (kind === 'bridge') {
         const remaining = roadSection.bridgeClosesAt - simulationTime();
         marker.setText(roadSection.bridgeState === 'folded'
