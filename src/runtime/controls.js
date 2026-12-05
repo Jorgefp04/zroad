@@ -224,8 +224,6 @@ function handlePlayersMovement() {
     match.keyboardVelocity = velocity;
     if (velocity) {
         moveSoldiers.call(this, velocity, fresh, true);
-    } else if (match.dragPointerId !== null && match.dragDirection && match.formationEdge) {
-        moveSoldiers.call(this, match.dragDirection * PLAYER_SPEED, false, true);
     }
 }
 
@@ -266,12 +264,6 @@ function moveSoldiers(deltaX, freshAttempt = false, allowHold = false) {
     if (deltaX === 0) return;
     const soldiers = players.children.entries;
     if (!soldiers.length) return;
-    if (!match.formationKeyDirection && !match.dragVerticalHandled &&
-        match.edgeFormationStep > match.edgeEntryStep &&
-        Math.sign(deltaX) === -match.formationEdge) {
-        unfoldFormationAtEdge(soldiers, freshAttempt, allowHold);
-        return;
-    }
     match.edgeOpeningStep = 0;
     const clampedDelta = ZDFormationRules.movementDelta(soldiers, deltaX, GAME_WIDTH,
         PLAYER_WIDTH, getRoadBounds);
@@ -287,7 +279,6 @@ function moveSoldiers(deltaX, freshAttempt = false, allowHold = false) {
         if (!match.gameOver) applyBarricadeContact.call(this, clampedDelta);
         if (!match.gameOver) collectTouchedGate.call(this, clampedDelta);
     }
-    if (!match.gameOver) repositionFormationAtEdge.call(this, Math.sign(deltaX), freshAttempt, allowHold);
 }
 
 function repositionFormationAtEdge(direction, freshAttempt, allowHold, holdMs) {

@@ -8,6 +8,209 @@ function prepareAdvancedEncounterReview(scene) {
 }
 
 const cases = {
+    'ES-05'(scene) {
+        cases['JG-74'](scene);
+        clearRoadSection(); clearSoldierPowerups(); clearSpikeStrip();
+        match.waveObjects = [];
+        match.zombiesPerWave = 7; match.zombiesSpawned = 0;
+        match.zombiePlan = Array.from({ length: 7 }, (_, index) => ({
+            type: 'normal', laneIndex: index % 3 === 0 ? 2 : index % 3 === 1 ? 4 : 0 }));
+        match.plannedWave = match.currentWave;
+        match.warnedZombieIndex = -1;
+        match.warnedZombieX = null;
+        match.warnedZombieBlocked = false;
+        match.lastSpawn = simulationTime() + 1500;
+        match.entryWarningLead = ENTRY_WARNING_MS;
+        match.spawnInterval = 1900;
+        match.soldierLimit = Math.max(match.soldierLimit, 8);
+        prepareAdvancedEncounterReview(scene);
+        match.zombiesSpeed = 1.4;
+        match.lives = 9; livesText.setText('Lives: ' + match.lives);
+        nextLightObstacleAt = Infinity;
+        const status = document.createElement('p');
+        const interfere = document.createElement('button');
+        interfere.textContent = 'Cruzar caja por carril izquierdo';
+        document.getElementById('replay').after(interfere, status);
+        interfere.onclick = () => {
+            createPickup.call(scene, getLaneCenter(0), -POWERUP_SIZE,
+                PICKUP_TYPES.DAMAGE, true);
+        };
+        let announced = null;
+        let spawned = 0;
+        let verified = 0;
+        scene.events.on('postupdate', () => {
+            if (match.zombiesSpawned > spawned) {
+                const entrant = zombies.children.entries.at(-1);
+                if (announced?.index === spawned) {
+                    assert(entrant.x === announced.x,
+                        'El zombi debe entrar por el mismo carril anunciado.');
+                    verified++;
+                }
+                spawned = match.zombiesSpawned;
+            }
+            announced = entryMarker.visible
+                ? { index: match.zombiesSpawned, x: entryMarker.x } : null;
+            status.textContent = `Aviso ${entryMarker.visible ? Math.round(entryMarker.x) :
+                match.warnedZombieBlocked ? 'esperando carril libre' : 'oculto'}; ` +
+                `entradas ${match.zombiesSpawned}/7; correspondencias ${verified}.`;
+        });
+        return 'Semilla fija: observa los avisos izquierdos y sus entradas reales. ' +
+            'Pulsa «Cruzar caja» durante el aviso izquierdo para retrasarlo: ' +
+            'se ocultará mientras el carril esté ocupado y volverá antes de la entrada. ' +
+            'Muévete, pausa y repite.';
+    },
+    'JG-128'(scene) {
+        return cases['JG-127'](scene) + ' Mantén izquierda/derecha contra ambos bordes: ' +
+            'el número de filas no debe variar. Solo Arriba/Abajo o deslizar verticalmente ' +
+            'compacta y despliega la formación.';
+    },
+    'JG-122'(scene) {
+        cases['JG-74'](scene);
+        clearRoadSection(); clearSoldierPowerups(); clearSpikeStrip();
+        match.waveObjects = []; match.zombiesPerWave = 8; match.zombiesSpawned = 0;
+        match.zombiePlan = Array.from({ length: 8 }, (_, index) => ({
+            type: index % 3 === 2 ? 'normal' : 'smart', laneIndex: index % 2 ? 3 : 1 }));
+        match.plannedWave = match.currentWave;
+        match.lastSpawn = simulationTime() + 1200;
+        match.soldierLimit = Math.max(match.soldierLimit, 8);
+        prepareAdvancedEncounterReview(scene);
+        match.lives = 9; livesText.setText('Lives: ' + match.lives);
+        nextLightObstacleAt = Infinity;
+        const status = document.createElement('p');
+        document.getElementById('replay').after(status);
+        scene.events.on('postupdate', () => {
+            const active = zombies.children.entries.filter(z => z.type === 'smart');
+            status.textContent = `Inteligentes activos: ${active.length}; ` +
+                `posiciones ${active.map(z => Math.round(z.x)).join(', ')}; ` +
+                `entradas ${match.zombiesSpawned}/${match.zombiesPerWave}.`;
+        });
+        return 'El zombi de visor azul huye rápidamente de las líneas de disparo. ' +
+            'Muévete entre ambos lados y observa si reacciona al momento; dispara para comprobar el impacto; ' +
+            'pausa y repite.';
+    },
+    'JG-123'(scene) {
+        const detail = cases['JG-93'](scene);
+        const params = new URLSearchParams(location.search);
+        const obstacle = ['bridge', 'rail'].includes(params.get('obstacle'))
+            ? params.get('obstacle') : 'tunnel';
+        const maxWidth = obstacle === 'rail'
+            ? 3 * GAME_WIDTH / ZOMBIE_SPAWN_LANES - PLAYER_WIDTH - 4 : 290;
+        for (let i = 0; i < 10 && getFormationBounds(players.children.entries).right -
+            getFormationBounds(players.children.entries).left > maxWidth; i++)
+            changeFormationStep.call(scene, 1);
+        const lane = obstacle === 'rail' && params.get('lane') === '2' ? 2
+            : Number(params.get('lane')) === 0 ? 0 : 1;
+        if (lane === 0 || lane === 2) {
+            const bounds = getFormationBounds(players.children.entries);
+            const shift = GAME_WIDTH * (lane === 0 ? 1.5 : 3.5) / ZOMBIE_SPAWN_LANES -
+                (bounds.left + bounds.right) / 2;
+            players.children.entries.forEach(soldier => { soldier.x += shift; });
+        }
+        assert(spawnRoadSection.call(scene, obstacle, lane, 3),
+            'No se pudo crear el tramo de prueba.');
+        roadSection.y = 100;
+        drawRoadSection();
+        const status = document.createElement('p');
+        document.getElementById('replay').after(status);
+        let lastStep = match.edgeFormationStep;
+        scene.events.on('postupdate', () => {
+            if (roadSection) lastStep = match.edgeFormationStep;
+            status.textContent = `${{ bridge: 'Puente', tunnel: 'Túnel', rail: 'Guardarraíl' }[obstacle]}: ` +
+                `${roadSection ? 'en pantalla' : 'terminado'}; ` +
+                `etapa anterior ${lastStep}, actual ${match.edgeFormationStep}; ` +
+                `soldados ${match.numSoldiers}.`;
+        });
+        return detail + ` Cruza el ${{ bridge: 'puente', tunnel: 'túnel', rail: 'guardarraíl' }[obstacle]} ` +
+            'y observa que al salir se conservan las filas; ' +
+            'cámbialas voluntariamente con Arriba/Abajo o deslizando. Pausa y repite.';
+    },
+    'JG-132'(scene) {
+        return cases['JG-123'](scene);
+    },
+    'JG-124'(scene) {
+        cases['JG-74'](scene);
+        clearRoadSection(); clearSoldierPowerups(); clearSpikeStrip();
+        match.waveObjects = []; match.zombiesPerWave = 8; match.zombiesSpawned = 0;
+        match.zombiePlan = Array.from({ length: 8 }, (_, index) => ({
+            type: index % 3 === 2 ? 'normal' : 'mini', laneIndex: index % 2 ? 4 : 0 }));
+        match.plannedWave = match.currentWave;
+        match.lastSpawn = simulationTime() + 1800;
+        match.soldierLimit = Math.max(match.soldierLimit, 8);
+        prepareAdvancedEncounterReview(scene);
+        match.lives = 9; livesText.setText('Lives: ' + match.lives);
+        nextLightObstacleAt = Infinity;
+        const status = document.createElement('p');
+        document.getElementById('replay').after(status);
+        scene.events.on('postupdate', () => {
+            const next = getZombieGroup();
+            status.textContent = `Siguiente: ${next.type}, arcén ${next.laneIndex === 4 ? 'derecho' : 'izquierdo'}; ` +
+                `aviso: ${entryMarker.visible ? 'sí' : 'no'}; ${match.zombiesSpawned}/8.`;
+        });
+        return 'Los minis pequeños llegan pegados al borde exterior de ambos andenes sin aviso; ' +
+            'los zombis normales conservan su aviso. Muévete para dispararles, pausa y repite.';
+    },
+    'JG-125'(scene) {
+        const detail = cases['JG-76'](scene);
+        const requested = Number(new URLSearchParams(location.search).get('limit')) || 4;
+        assert([4, 22, 24].includes(requested), 'Usa límite 4, 22 o 24.');
+        match.soldierLimit = requested;
+        match.numSoldiers = requested;
+        updateSoldiersFormation.call(scene);
+        updateSoldierCountDisplay();
+        match.bulletDamage = Math.max(3, Math.ceil(match.currentZombieHealth / 4));
+        match.zombiesSpeed = Math.min(match.zombiesSpeed, 1.3);
+        match.lives = 12; livesText.setText('Lives: ' + match.lives);
+        match.waveObjects = []; nextLightObstacleAt = Infinity;
+        if (requested < MAX_SOLDIERS) {
+            // BACK UP solo entra en el sorteo al subir la capacidad tras vencer al jefe.
+            match.soldierLimit = Math.min(MAX_SOLDIERS, requested + BOSS_SOLDIER_LIMIT_INCREASE);
+            const firstSeed = match.encounterSeed;
+            for (let seed = firstSeed; seed < firstSeed + 100 &&
+                !drawBossRewards().includes('backup'); seed++) match.encounterSeed = seed + 1;
+            assert(drawBossRewards().includes('backup'), 'Se necesita una semilla que ofrezca BACK UP.');
+            match.soldierLimit = requested;
+        }
+        const status = document.createElement('p');
+        document.getElementById('replay').after(status);
+        scene.events.on('postupdate', () => {
+            status.textContent = `Soldados ${match.numSoldiers} / ${match.soldierLimit}; ` +
+                `jefes eliminados ${match.bossesDefeatedInWave}/${match.zombiesPerWave}; ` +
+                (match.bossRewardPending ? 'elige BACK UP si aparece' : 'mira el HUD tras la recompensa');
+        });
+        return detail + ' Derrota todos los jefes y elige BACK UP; comprueba el aumento de ' +
+            'dos soldados sobre el máximo anterior. Con límite 24 no debe ofrecerse BACK UP. ' +
+            'Muévete, pausa y repite.';
+    },
+    'JG-126'(scene) {
+        clearRoadSection(); clearSpikeStrip(); clearSoldierPowerups();
+        clearBarricade.call(scene); clearBarrel();
+        match.waveObjects = []; match.zombiesPerWave = 99; match.zombiesSpawned = 0;
+        match.lastSpawn = Infinity; nextLightObstacleAt = Infinity;
+        match.lives = 12; livesText.setText('Lives: ' + match.lives);
+        const controls = document.createElement('div');
+        const status = document.createElement('p');
+        document.getElementById('replay').after(controls, status);
+        for (const [label, cargo, x] of [['Furgoneta con 2 zombis', 2, getLaneCenter(1)],
+            ['Furgoneta con 4 zombis', 4, getLaneCenter(3)]]) {
+            const button = document.createElement('button');
+            button.textContent = label;
+            button.onclick = () => {
+                spawnZombie.call(scene, 'van', x, cargo);
+                const van = zombies.children.entries.at(-1);
+                van.y = 90; van.health = van.maxHealth = 8;
+                van.healthBar.y = van.y - van.height / 2 - 8;
+                status.textContent = `Transporta ${cargo}. Dispárale para liberar los zombis ` +
+                    'o deja que escape y comprueba las vidas.';
+            };
+            controls.append(button);
+        }
+        controls.firstChild.click();
+        return 'Furgoneta: dos cabezas asoman por las ventanillas delanteras; ' +
+            'si lleva cuatro, otras dos asoman por las traseras. ' +
+            'Dispárale para abrirla y elimina ' +
+            'a sus zombis o déjala escapar para perder tantas vidas como indica. ' +
+            'Usa los botones para repetir, muévete, pausa y reinicia.';
+    },
     'JG-127'(scene) {
         return cases['JG-93'](scene) + ' Mantén pulsada Arriba o Abajo para pasar varias ' +
             'etapas con una sola pulsación. En móvil, sigue deslizando el dedo verticalmente ' +
@@ -1811,3 +2014,8 @@ const cases = {
         return cases.playEarlyGateReview(scene, location.search === '?aim=perfect' ? 0 : 90);
     },
 };
+
+// Los escenarios históricos basados en compactar automáticamente al tocar pared
+// se comprueban ahora con la regla vigente de JG-128.
+for (const id of ['JG-42', 'JG-48', 'JG-49', 'JG-50', 'JG-55', 'JG-57', 'JG-101'])
+    cases[id] = scene => cases['JG-128'](scene);

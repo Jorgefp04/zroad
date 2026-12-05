@@ -39,12 +39,12 @@ function spawnRoadSection(kind, lane = 1, lanes = 3, tunnelSpikes = null) {
     return true;
 }
 
-function clearRoadSection() {
+function clearRoadSection(preserveFormation = false) {
     if (!roadSection) return;
     roadSection.art.destroy();
     roadSection.marker.destroy();
     roadSection = null;
-    if (match) {
+    if (match && !preserveFormation) {
         match.formationEdge = 0;
         match.edgeHoldStartedAt = null;
         match.edgeFormationStep = 0;
@@ -133,6 +133,7 @@ function applyRoadContact(movement = 0) {
 
 function updateRoadSection(time) {
     if (!roadSection) return;
+    const soldiersBefore = players.children.entries.length;
     if (roadSection.bridgeState === 'open' && time >= roadSection.bridgeClosesAt)
         roadSection.bridgeState = 'closed';
     roadSection.previousY = roadSection.y;
@@ -143,8 +144,11 @@ function updateRoadSection(time) {
     applyRoadContact.call(this);
     if (!match.gameOver) applyTunnelSpikeContact.call(this);
     if (!match.gameOver && roadSection.y - roadSection.height / 2 > GAME_HEIGHT) {
-        clearRoadSection();
-        updateSoldiersFormation.call(this);
+            // Al terminar un estrechamiento no se abre la formación por sí sola.
+            const keepFormation = ['tunnel', 'bridge', 'rail'].includes(roadSection.kind) &&
+            soldiersBefore === players.children.entries.length;
+        clearRoadSection(keepFormation);
+        if (!keepFormation) updateSoldiersFormation.call(this);
     }
 }
 

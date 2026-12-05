@@ -54,17 +54,18 @@ function getConcentratedZombieLane() {
 }
 
 function getNextZombiePositions(group = getZombieGroup()) {
-    const { width, height, speed } = ZOMBIE_TYPES[group.type];
+    const { width } = ZOMBIE_TYPES[group.type];
     const boss = group.type === 'boss';
-    const entry = { y: -height, width, height,
-        speed: match.zombiesSpeed * speed, queues: !boss, zombie: true };
     const traffic = getDescendingTraffic();
-    // Los flancos del túnel y del guardarraíl ocultan entradas hasta su salida inferior.
-    // Reservar el asfalto abierto mientras el tramo siga en pantalla.
-    const fits = x => !closedLaneBlocks(x, width) &&
-        (!['tunnel', 'rail'].includes(roadSection?.kind) ||
-        (x - width / 2 >= roadSection.left && x + width / 2 <= roadSection.right)) &&
-        !roadBlocksEntry({ ...entry, x }) && canEnterTraffic({ ...entry, x }, traffic);
+    const fits = x => canSpawnZombieAt(group, x, traffic);
+    if (group.type === 'mini') {
+        // El andén gris mide 12 px; el cuerpo sobresale hacia el asfalto,
+        // pero deja sólo 2 px de margen con el borde de la pantalla.
+        const edge = width / 2 + 2;
+        const shoulders = group.laneIndex === 0
+            ? [edge, GAME_WIDTH - edge] : [GAME_WIDTH - edge, edge];
+        return shoulders.filter(fits).slice(0, 1);
+    }
     if (boss) {
         const index = match.zombiesSpawned;
         const spacing = width + TRAFFIC_GAP + 8;
@@ -79,7 +80,8 @@ function getNextZombiePositions(group = getZombieGroup()) {
     const layout = match.waveObjects.find(event => event.offeredWave === match.currentWave && event.layout)?.layout;
     const tacticalLane = layout && (group.laneIndex % 3 === 2 ? layout.rewardLane : layout.pressureLane);
     const attracted = match.decoyUntil > simulationTime() ? match.decoyLane : null;
-    const preferred = attracted ?? tacticalLane ?? (match.currentWave - 1 + group.laneIndex * 2) % ZOMBIE_SPAWN_LANES;
+    const preferred = attracted ?? (group.type === 'smart' ? group.laneIndex : tacticalLane) ??
+        (match.currentWave - 1 + group.laneIndex * 2) % ZOMBIE_SPAWN_LANES;
     // JG-88: un zombi por entrada, sin centro compartido ni pareja simultánea.
     const fixedCenter = null;
     const laneCount = ZOMBIE_SPAWN_LANES;
@@ -104,7 +106,21 @@ function getNextZombiePositions(group = getZombieGroup()) {
     return [];
 }
 
+function canSpawnZombieAt(group, x, traffic = getDescendingTraffic()) {
+    const { width, height, speed } = ZOMBIE_TYPES[group.type];
+    const entry = { x, y: -height, width, height,
+        speed: match.zombiesSpeed * speed, queues: group.type !== 'boss', zombie: true };
+    // Los flancos del túnel y del guardarraíl ocultan entradas hasta su salida inferior.
+    return !closedLaneBlocks(x, width) &&
+        (!['tunnel', 'rail'].includes(roadSection?.kind) ||
+            (x - width / 2 >= roadSection.left && x + width / 2 <= roadSection.right)) &&
+        !roadBlocksEntry(entry) && canEnterTraffic(entry, traffic);
+}
+
 function getNextZombieX() {
+    if (getZombieGroup().type === 'mini') return null;
+    if (match.warnedZombieIndex === match.zombiesSpawned)
+        return canSpawnZombieAt(getZombieGroup(), match.warnedZombieX) ? match.warnedZombieX : null;
     if (isBossWave()) return getNextZombiePositions()[0] ?? null;
     // JG-88: la advertencia usa la próxima entrada individual real.
     // Antes: if (reservedLane !== null) return getLaneCenter(reservedLane);
@@ -117,14 +133,36 @@ function handleZombieSpawning(time) {
     if (match.zombiesSpawned >= match.zombiesPerWave || time <= match.lastSpawn) return;
 
     const group = getZombieGroup();
-    const positions = getNextZombiePositions(group);
+    const announced = match.warnedZombieIndex === match.zombiesSpawned &&
+        match.warnedZombieX !== null;
+    if (announced && closedLaneBlocks(match.warnedZombieX, ZOMBIE_TYPES[group.type].width)) {
+        // Un cierre permanente invalida el carril: buscar otro con aviso completo.
+        match.warnedZombieIndex = -1;
+        match.warnedZombieX = null;
+        match.warnedZombieBlocked = false;
+        match.lastSpawn = time + match.entryWarningLead;
+        return;
+    }
+    const positions = announced
+        ? (canSpawnZombieAt(group, match.warnedZombieX) ? [match.warnedZombieX] : [])
+        : getNextZombiePositions(group);
     if (!positions.length) {
+        if (announced) match.warnedZombieBlocked = true;
         match.lastSpawn = time + TRAFFIC_RETRY_MS;
+        return;
+    }
+    if (announced && match.warnedZombieBlocked) {
+        // Tras una espera por terreno o tráfico, vuelve a dar el aviso íntegro.
+        match.warnedZombieBlocked = false;
+        match.lastSpawn = time + match.entryWarningLead;
         return;
     }
 
     spawnZombie.call(this, group.type, positions[0]);
     match.zombiesSpawned++;
+    match.warnedZombieIndex = -1;
+    match.warnedZombieX = null;
+    match.warnedZombieBlocked = false;
     const interval = match.spawnInterval;
     /* JG-88: cadencia corta y centro compartido de la horda, inactivos.
     const moreInHorde = match.zombiesSpawned < match.zombiesPerWave &&
@@ -198,6 +236,7 @@ function updateEntities() {
         if (!zombie.poisonUntil && zombie.slowUntil && simulationTime() >= zombie.slowUntil)
             zombie.clearTint();
         if (zombie.type === 'boss') moveBoss.call(this, zombie);
+        if (zombie.type === 'smart') moveSmartZombie(zombie);
         if (!zombie.seen && zombie.y + zombie.height / 2 >= 0 && zombie.y < GAME_HEIGHT) {
             zombie.seen = true;
             match.encounterExposure[zombie.type] = (match.encounterExposure[zombie.type] ?? 0) + 1;
@@ -206,7 +245,10 @@ function updateEntities() {
             zombie.healthBar.x = zombie.x;
             zombie.healthBar.y = zombie.y - zombie.height / 2 - 8;
         }
-        if (zombie.cargoLabel?.active) zombie.cargoLabel.setPosition(zombie.x, zombie.y + 13);
+        if (zombie.cargoHeads?.active)
+            zombie.cargoHeads.setPosition(zombie.x, zombie.y - zombie.height / 2);
+        if (zombie.cargoWindowFrame?.active)
+            zombie.cargoWindowFrame.setPosition(zombie.x, zombie.y);
         if (zombie.y > GAME_OVER_THRESHOLD) {
             if (zombie.type === 'boss' && match.zombiesPerWave === 1) match.zombiesSpawned--;
             const cargo = zombie.type === 'van' ? zombie.cargo : 1;
@@ -292,11 +334,21 @@ function spawnZombie(type = 'normal', laneX = GAME_WIDTH / 2, cargo = 0) {
     zombie.maxHealth = zombie.health;
     zombie.speedMultiplier = speed;
     zombie.type = type;
+    if (type === 'smart') zombie.smartTieBreak = (match.encounterSeed ^
+        Math.imul(match.zombiesSpawned + 1, 0x9e3779b9)) >>> 0;
     if (type === 'van') {
         zombie.cargo = cargo || 2;
-        zombie.cargoLabel = this.add.text(x, zombie.y + 13, String(zombie.cargo),
-            { fontSize: '24px', fontFamily: 'monospace', color: '#ffffff',
-                stroke: '#17252c', strokeThickness: 4 }).setOrigin(0.5).setDepth(6);
+        const heads = Array.from({ length: zombie.cargo }, (_, index) => {
+            // El frontal está abajo: los primeros pasajeros van junto al parabrisas.
+            // Cada cabeza sobresale por el costado de la carrocería.
+            const side = index % 2 === 0 ? -1 : 1;
+            return this.add.image(side * (width / 2 - 5), index < 2 ? 49 : 23,
+                'zombie-van-head');
+        });
+        zombie.cargoHeads = this.add.container(x, zombie.y - height / 2, heads)
+            .setDepth(6);
+        zombie.cargoWindowFrame = this.add.image(x, zombie.y,
+            'zombie-van-window-frame').setDepth(7);
     }
     if (type === 'boss') {
         const plan = match.zombiePlan[match.zombiesSpawned];
@@ -319,6 +371,38 @@ function spawnZombie(type = 'normal', laneX = GAME_WIDTH / 2, cargo = 0) {
 
     zombies.add(zombie);
     match.zombiesInWave++;
+}
+
+function moveSmartZombie(zombie) {
+    if (zombie.y < 0 || zombie.y >= GAME_HEIGHT - 170) return;
+    const width = zombie.width;
+    const laneWidth = GAME_WIDTH / ZOMBIE_SPAWN_LANES;
+    const soldiers = players.children.entries.filter(soldier => soldier.active);
+    if (!soldiers.length) return;
+    const candidates = Array.from({ length: ZOMBIE_SPAWN_LANES }, (_, lane) => ({
+        lane, x: getLaneCenter(lane) })).filter(({ x }) => {
+        if (closedLaneBlocks(x, width)) return false;
+        const corridor = { x: (x + zombie.x) / 2, y: zombie.y,
+            width: Math.abs(x - zombie.x) + width, height: zombie.height };
+        return !roadBlocksSweep(corridor) &&
+            !roadBlocksSweep({ ...corridor, y: zombie.y + 55 });
+    });
+    if (!candidates.length) return;
+    // Los disparos siguen la X de cada soldado: incluso un carril vecino sigue
+    // siendo peligroso si el jugador corrige la puntería mientras descendemos.
+    const exposed = x => soldiers.reduce((sum, soldier) => {
+        const distance = Math.abs(soldier.x - x) / laneWidth;
+        return sum + 1 / (1 + distance * distance);
+    }, 0);
+    candidates.sort((a, b) => exposed(a.x) - exposed(b.x) ||
+        Math.abs(b.x - zombie.x) - Math.abs(a.x - zombie.x) ||
+        ((a.lane + zombie.smartTieBreak) % ZOMBIE_SPAWN_LANES) -
+            ((b.lane + zombie.smartTieBreak) % ZOMBIE_SPAWN_LANES));
+    const target = candidates[0].x;
+    const delta = Math.sign(target - zombie.x) * Math.min(4.2, Math.abs(target - zombie.x));
+    if (!delta || roadBlocksSweep({ x: zombie.x + delta / 2, y: zombie.y,
+        width: width + Math.abs(delta), height: zombie.height })) return;
+    zombie.x += delta;
 }
 
 function clearScout() {

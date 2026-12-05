@@ -233,7 +233,8 @@ function checkCollision(obj1, obj2) {
 function removeZombie(zombie) {
     if (!zombie.active) return;
     zombie.healthBar?.destroy();
-    zombie.cargoLabel?.destroy();
+    zombie.cargoHeads?.destroy();
+    zombie.cargoWindowFrame?.destroy();
     zombie.destroy();
     match.zombiesInWave--;
 }

@@ -61,6 +61,8 @@ const ZOMBIE_TYPES = {
     fast: { width: 28, height: 48, color: 0xff8844, speed: 1.65, bonusHealth: 0 },
     tough: { width: 42, height: 38, color: 0xaa44ff, speed: 0.7, bonusHealth: 2 },
     medic: { width: 38, height: 46, color: 0x40db99, speed: 0.22, bonusHealth: 4 },
+    mini: { width: 20, height: 28, color: 0xd5a36d, speed: 1.25, bonusHealth: 0 },
+    smart: { width: 34, height: 46, color: 0x66b8d4, speed: 1.05, bonusHealth: 1 },
     van: { width: 64, height: 82, color: 0x7d9bb0, speed: 0.52, bonusHealth: 7 },
     boss: { width: 80, height: 70, color: 0x9955dd, speed: 0.35, bonusHealth: 100 }
 };
@@ -564,6 +566,9 @@ function advanceWave() {
     match.spawnInterval = Math.max(MIN_SPAWN_INTERVAL, BASE_SPAWN_INTERVAL - (match.currentWave - 1) * SPAWN_INTERVAL_REDUCTION);
     
     match.zombiesSpawned = 0;
+    match.warnedZombieIndex = -1;
+    match.warnedZombieX = null;
+    match.warnedZombieBlocked = false;
     match.bossesDefeatedInWave = 0;
     match.hordeX = null;
     const warningLead = isBossWave() ? BOSS_ENTRY_WARNING_MS : ENTRY_WARNING_MS;

@@ -9,6 +9,443 @@ const source = fs.readFileSync(path.join(__dirname, '../src/game.js'), 'utf8');
 const { createMatchState } = require('../src/match-state.js');
 const planner = require('../src/wave-planner.js');
 
+test('ES-05 la escena jugable enlaza aviso y entrada con semilla fija y admite repetición', () => {
+    const source = fs.readFileSync(path.join(__dirname, 'review-cases-recent.js'), 'utf8');
+    const menu = fs.readFileSync(path.join(__dirname, 'review-regressions.html'), 'utf8');
+    const h = harness(); h.call('startGame');
+    const replay = { hidden: true, after() {} };
+    const elements = [];
+    h.sandbox.document.getElementById = () => replay;
+    h.sandbox.document.createElement = () => {
+        const element = { after() {} }; elements.push(element); return element;
+    };
+    h.sandbox.location = { search: '?seed=5&stage=advanced&wave=12',
+        href: 'http://localhost/tests/review-regressions.html?seed=5&stage=advanced&wave=12#ES-05' };
+    h.sandbox.URLSearchParams = URLSearchParams;
+    h.sandbox.URL = URL;
+    h.sandbox.assert = (condition, message) => assert.ok(condition, message);
+    h.sandbox.compareFormationHold = () => '';
+    h.get('game').loop = { wake() {} };
+    vm.runInContext(source, h.sandbox);
+    h.get('cases')['ES-05'](h.scene);
+    const due = h.get('match.lastSpawn');
+    h.call('updateEntryWarning', due - 500);
+    assert.equal(h.get('entryMarker.x'), h.call('getLaneCenter', 0));
+    h.scene.events.emit('postupdate');
+    h.call('handleZombieSpawning', due + 1);
+    h.scene.events.emit('postupdate');
+    assert.equal(h.get('zombies.children.entries').at(-1).x, h.call('getLaneCenter', 0));
+    assert.match(elements.at(-2).textContent, /correspondencias 1/);
+    assert.equal(typeof elements.at(-1).onclick, 'function');
+    assert.equal(typeof replay.onclick, 'function');
+    assert.match(menu, /wave=12#ES-05/);
+});
+
+test('ES-05 el aviso izquierdo reserva el carril hasta la entrada y se oculta al bloquearse', () => {
+    const h = harness(); h.call('startGame'); h.call('clearSoldierPowerups');
+    h.set('match.currentWave', 12); h.set('match.plannedWave', 12);
+    h.set('match.zombiesSpawned', 0); h.set('match.zombiesPerWave', 2);
+    h.set('match.zombiePlan', [{ type: 'normal', laneIndex: 2 },
+        { type: 'normal', laneIndex: 4 }]);
+    h.set('match.waveObjects', []); h.set('match.entryWarningLead', 550);
+    h.set('match.lastSpawn', 1000);
+    h.call('updateEntryWarning', 500);
+    const left = h.call('getLaneCenter', 0);
+    assert.equal(h.get('entryMarker.visible'), true);
+    assert.equal(h.get('entryMarker.x'), left);
+    h.call('spawnZombie', 'normal', left);
+    const blocker = h.get('zombies.children.entries').at(-1);
+    h.call('handleZombieSpawning', 1001);
+    h.call('updateEntryWarning', 1001);
+    assert.equal(h.get('match.zombiesSpawned'), 0);
+    assert.equal(h.get('entryMarker.visible'), false, 'no se avisa mientras no se puede entrar');
+    h.call('removeZombie', blocker);
+    h.call('handleZombieSpawning', 1152);
+    assert.equal(h.get('match.lastSpawn'), 1702, 'se concede de nuevo el aviso completo');
+    h.call('updateEntryWarning', 1152);
+    assert.equal(h.get('entryMarker.x'), left);
+    h.call('handleZombieSpawning', 1703);
+    assert.equal(h.get('match.zombiesSpawned'), 1);
+    assert.equal(h.get('zombies.children.entries').at(-1).x, left);
+    assert.equal(h.get('match.warnedZombieIndex'), -1);
+});
+
+test('ES-05 el cierre permanente sustituye el aviso izquierdo por el carril abierto', () => {
+    const h = harness(); h.call('startGame'); h.call('clearSoldierPowerups');
+    h.set('match.currentWave', 12); h.set('match.plannedWave', 12);
+    h.set('match.zombiesSpawned', 0); h.set('match.zombiesPerWave', 1);
+    h.set('match.zombiePlan', [{ type: 'normal', laneIndex: 2 }]);
+    h.set('match.waveObjects', []); h.set('match.entryWarningLead', 550);
+    h.set('match.lastSpawn', 1000);
+    h.call('updateEntryWarning', 500);
+    assert.equal(h.get('entryMarker.x'), h.call('getLaneCenter', 0));
+    h.set('match.closedLane', 0);
+    h.call('handleZombieSpawning', 1001);
+    assert.equal(h.get('match.zombiesSpawned'), 0);
+    h.call('updateEntryWarning', 1001);
+    const other = h.get('entryMarker.x');
+    assert.equal(h.get('entryMarker.visible'), true);
+    assert.notEqual(other, h.call('getLaneCenter', 0));
+    h.call('handleZombieSpawning', 1552);
+    assert.equal(h.get('zombies.children.entries').at(-1).x, other);
+});
+
+test('ES-05 semillas y rondas conservan el carril anunciado, los minis no lo anuncian', () => {
+    function run(wave, seed) {
+        const h = harness(); h.call('startGame'); h.call('clearSoldierPowerups');
+        h.set('match.currentWave', wave);
+        h.set('match.zombiesPerWave', wave === 25 ? 3 : 7);
+        h.set('match.encounterSeed', seed);
+        h.set('match.encounterRandomState', seed);
+        h.call('planWaveObjects');
+        h.set('match.waveObjects', []);
+        h.set('match.warnedZombieIndex', -1);
+        h.set('match.warnedZombieX', null);
+        h.set('match.lastSpawn', 1000);
+        h.set('match.entryWarningLead', 550);
+        const type = h.call('getZombieGroup').type;
+        h.call('updateEntryWarning', 500);
+        const warned = h.get('entryMarker.visible') ? h.get('entryMarker.x') : null;
+        h.call('handleZombieSpawning', 1001);
+        const entrant = h.get('zombies.children.entries').at(-1);
+        assert.ok(entrant && h.get('match.zombiesSpawned') === 1);
+        if (type === 'mini') assert.equal(warned, null);
+        else assert.equal(entrant.x, warned, `ronda ${wave} semilla ${seed}`);
+        return JSON.stringify([type, warned, entrant.x]);
+    }
+    for (const wave of [3, 12, 16, 25]) for (const seed of [3, 11, 45])
+        assert.equal(run(wave, seed), run(wave, seed));
+});
+
+test('JG-128 tocar o mantener bordes solo mueve, únicamente Arriba/Abajo cambia filas', () => {
+    for (const count of [4, 8, 16, 24]) {
+        const h = harness(); h.call('startGame'); h.call('clearSoldierPowerups');
+        h.set('match.soldierLimit', 24); h.set('match.numSoldiers', count);
+        h.call('updateSoldiersFormation');
+        for (let frame = 0; frame < 60; frame++) h.call('moveSoldiers', -150, frame === 0, true);
+        assert.equal(h.get('match.edgeFormationStep'), 0);
+        for (let frame = 0; frame < 60; frame++) h.call('moveSoldiers', 150, frame === 0, true);
+        assert.equal(h.get('match.edgeFormationStep'), 0);
+        h.scene.input.keyboard.emit('keydown-UP', {});
+        const step = h.get('match.edgeFormationStep');
+        assert.equal(step, count === 24 ? 0 : 1, `grupo ${count}`);
+        h.scene.input.keyboard.emit('keyup-UP', {});
+        for (let frame = 0; frame < 60; frame++) h.call('moveSoldiers', 150, frame === 0, true);
+        assert.equal(h.get('match.edgeFormationStep'), step);
+        for (let frame = 0; frame < 60; frame++) h.call('moveSoldiers', -150, frame === 0, true);
+        assert.equal(h.get('match.edgeFormationStep'), step);
+        h.scene.input.keyboard.emit('keydown-DOWN', {});
+        assert.equal(h.get('match.edgeFormationStep'), 0);
+        h.scene.input.keyboard.emit('keyup-DOWN', {});
+    }
+});
+
+test('JG-122 el inteligente busca carril libre, cambia rumbo y admite disparos', () => {
+    const h = harness(); h.call('startGame'); h.call('clearSoldierPowerups');
+    h.call('spawnZombie', 'smart', h.call('getLaneCenter', 2));
+    const zombie = h.get('zombies.children.entries').at(-1);
+    zombie.y = 120;
+    const soldiers = h.get('players.children.entries');
+    soldiers.forEach(s => { s.x = 130; });
+    for (let frame = 0; frame < 35; frame++) h.call('moveSmartZombie', zombie);
+    assert.ok(zombie.x > 320, 'se aparta rápidamente de la trayectoria de disparo');
+    for (let frame = 0; frame < 140; frame++) h.call('moveSmartZombie', zombie);
+    const right = zombie.x;
+    assert.ok(right > 350, `esquiva al grupo a la izquierda: ${right}`);
+    soldiers.forEach(s => { s.x = 390; });
+    for (let frame = 0; frame < 35; frame++) h.call('moveSmartZombie', zombie);
+    assert.ok(zombie.x < right - 120, 'reacciona en pocos fotogramas a la recolocación');
+    for (let frame = 0; frame < 170; frame++) h.call('moveSmartZombie', zombie);
+    assert.ok(zombie.x < right - 100, 'invierte su ruta si el jugador cambia de carril');
+    h.call('shootBulletFrom', soldiers[0]);
+    const bullet = h.get('bullets.children.entries').at(-1);
+    bullet.x = zombie.x; bullet.y = zombie.y; bullet.previousY = bullet.y;
+    const before = zombie.health;
+    h.call('handleBulletCollisions');
+    assert.ok(zombie.health < before, 'las balas impactan en el zombi inteligente');
+});
+
+test('JG-122 no atraviesa lateral cerrado, túnel ni corte; trayectoria y plan repetibles', () => {
+    function trace(seed, road, closed) {
+        const h = harness(); h.call('startGame'); h.call('clearSoldierPowerups');
+        h.set('match.encounterSeed', seed);
+        h.set('match.closedLane', closed);
+        h.call('spawnZombie', 'smart', h.call('getLaneCenter', 2));
+        const zombie = h.get('zombies.children.entries').at(-1);
+        zombie.y = 100;
+        if (road) {
+            h.call('spawnRoadSection', road, 1, 3);
+            h.set('roadSection.y', 100);
+        }
+        const soldiers = h.get('players.children.entries');
+        const path = [];
+        for (let frame = 0; frame < 180; frame++) {
+            soldiers.forEach(s => { s.x = frame < 90 ? 390 : 130; });
+            h.call('moveSmartZombie', zombie);
+            path.push(zombie.x);
+            assert.equal(h.call('closedLaneBlocks', zombie.x, zombie.width), false);
+            assert.equal(h.call('roadBlocksSweep', { x: zombie.x, y: zombie.y,
+                width: zombie.width, height: zombie.height }), false);
+        }
+        return JSON.stringify(path);
+    }
+    for (const [road, closed] of [[null, 0], [null, 4], ['tunnel', undefined],
+        ['rail', undefined], ['cut', undefined]])
+        assert.equal(trace(123, road, closed), trace(123, road, closed));
+    function plan(seed) {
+        const h = harness(); h.call('startGame'); h.set('match.currentWave', 18);
+        h.set('match.encounterRandomState', seed); h.call('planWaveObjects');
+        return JSON.stringify(h.get('match.zombiePlan').filter(z => z.type === 'smart'));
+    }
+    assert.ok(Array.from({ length: 60 }, (_, i) => plan(i + 1)).some(p => p !== '[]'));
+    assert.equal(plan(21), plan(21));
+});
+
+test('JG-123 al desaparecer túnel o puente se conservan las filas y posiciones elegidas', () => {
+    for (const count of [4, 8, 16, 24]) for (const kind of ['tunnel', 'bridge'])
+        for (const lane of [0, 1, 2]) {
+        const h = harness(); h.call('startGame'); h.call('clearSoldierPowerups');
+        h.set('match.soldierLimit', 24); h.set('match.numSoldiers', count);
+        h.call('updateSoldiersFormation');
+        for (let step = 0; step < 3; step++) h.call('changeFormationStep', 1);
+        const chosenStep = h.get('match.edgeFormationStep');
+        const soldiers = h.get('players.children.entries');
+        const before = soldiers.map(s => [s.x, s.y]);
+        assert.equal(h.call('spawnRoadSection', kind, lane, 3), true);
+        h.set('roadSection.y', h.get('GAME_HEIGHT') + h.get('roadSection.height') / 2 + 1);
+        h.call('updateRoadSection', 100);
+        assert.equal(h.get('roadSection'), null);
+        assert.equal(h.get('match.edgeFormationStep'), chosenStep);
+        assert.equal(JSON.stringify(soldiers.map(s => [s.x, s.y])), JSON.stringify(before));
+        assert.equal(new Set(before.map(pos => pos.join(','))).size, count);
+        assert.equal(h.get('match.numSoldiers'), count);
+    }
+});
+
+test('JG-132 el guardarraíl de ambos lados conserva el desacoplamiento elegido al salir', () => {
+    for (const count of [8, 16]) for (const lane of [0, 2]) {
+        const h = harness(); h.call('startGame'); h.call('clearSoldierPowerups');
+        h.set('match.soldierLimit', 24); h.set('match.numSoldiers', count);
+        h.call('updateSoldiersFormation');
+        for (let step = 0; step < 3; step++) h.call('changeFormationStep', 1);
+        const soldiers = h.get('players.children.entries');
+        for (let step = 0; step < 10 &&
+            h.call('getFormationBounds', soldiers).right -
+            h.call('getFormationBounds', soldiers).left > 210; step++)
+            h.call('changeFormationStep', 1);
+        const bounds = h.call('getFormationBounds', soldiers);
+        const laneWidth = h.get('GAME_WIDTH') / h.get('ZOMBIE_SPAWN_LANES');
+        const shift = (lane + 1.5) * laneWidth - (bounds.left + bounds.right) / 2;
+        soldiers.forEach(s => { s.x += shift; });
+        const before = soldiers.map(s => [s.x, s.y]);
+        const chosenStep = h.get('match.edgeFormationStep');
+        assert.ok(chosenStep > 0, `soldados ${count}, carril ${lane}, etapa ${chosenStep}`);
+        assert.equal(h.call('spawnRoadSection', 'rail', lane, 3), true);
+        h.set('roadSection.y', soldiers[0].y);
+        assert.ok(soldiers.every(s => !h.call('roadBlocksSweep', {
+            x: s.x, y: s.y, width: s.width, height: s.height
+        })), `la formación de ${count} cabe por el guardarraíl ${lane}`);
+        h.call('applyRoadContact');
+        assert.equal(h.get('match.roadLosses'), 0,
+            `la formación de ${count} cruza guardarraíl ${lane} intacta`);
+        h.set('roadSection.y', h.get('GAME_HEIGHT') + h.get('roadSection.height') / 2 + 1);
+        h.call('updateRoadSection', 100);
+        assert.equal(h.get('roadSection'), null);
+        assert.equal(h.get('match.edgeFormationStep'), chosenStep);
+        assert.equal(JSON.stringify(soldiers.map(s => [s.x, s.y])), JSON.stringify(before));
+        assert.equal(h.get('match.numSoldiers'), count);
+    }
+});
+
+test('JG-124 mini nace en los arcenes sin aviso; respeta cierre y túnel', () => {
+    const h = harness(); h.call('startGame'); h.call('clearSoldierPowerups');
+    h.set('match.currentWave', 12); h.set('match.zombiesSpawned', 0);
+    h.set('match.zombiesPerWave', 2); h.set('match.plannedWave', 12);
+    h.set('match.zombiePlan', [{ type: 'mini', laneIndex: 0 }, { type: 'normal', laneIndex: 2 }]);
+    const left = h.get('ZOMBIE_TYPES.mini.width') / 2 + 2;
+    const right = h.get('GAME_WIDTH') - left;
+    assert.ok(left < h.call('getLaneCenter', 0) - 25, 'el mini avanza por el andén, fuera del carril exterior');
+    assert.equal(h.call('getNextZombiePositions')[0], left);
+    h.set('match.lastSpawn', 500); h.set('match.entryWarningLead', 550);
+    h.call('updateEntryWarning', 100);
+    assert.equal(h.get('entryMarker.visible'), false);
+    h.set('match.closedLane', 0);
+    assert.equal(h.call('getNextZombiePositions')[0], right);
+    h.set('match.closedLane', undefined);
+    h.call('spawnRoadSection', 'tunnel', 1, 3);
+    assert.equal(h.call('getNextZombiePositions').length, 0);
+    h.call('clearRoadSection');
+    h.call('handleZombieSpawning', 501);
+    const mini = h.get('zombies.children.entries').at(-1);
+    assert.equal(mini.type, 'mini');
+    assert.equal(mini.y, -mini.height);
+    assert.ok([left, right].includes(mini.x));
+    h.call('updateEntryWarning', h.get('match.lastSpawn') - 100);
+    assert.equal(h.get('entryMarker.visible'), true, 'los normales mantienen el aviso');
+    h.call('damageZombie', mini, mini.health, false);
+    assert.equal(mini.active, false);
+});
+
+test('JG-124 lado y frecuencia mini son reproducibles por semilla', () => {
+    function plan(seed) {
+        const h = harness(); h.call('startGame');
+        h.set('match.currentWave', 12); h.set('match.encounterSeed', seed);
+        h.set('match.encounterRandomState', seed);
+        h.call('planWaveObjects');
+        return JSON.stringify(h.get('match.zombiePlan').filter(z => z.type === 'mini'));
+    }
+    assert.equal(plan(19), plan(19));
+    assert.ok(Array.from({ length: 60 }, (_, i) => plan(i + 1)).some(result => result !== '[]'));
+    assert.ok(Array.from({ length: 60 }, (_, i) => plan(i + 1)).some(result => result === '[]'));
+});
+
+test('JG-125 BACK UP respeta el máximo anterior lleno y el nuevo límite tras todos los jefes', () => {
+    for (const [wave, limit, count] of [[5, 4, 1], [15, 8, 2], [25, 22, 3], [25, 24, 3]]) {
+        const h = harness(); h.call('startGame'); h.call('clearSoldierPowerups');
+        h.set('match.soldierLimit', limit); h.set('match.numSoldiers', limit);
+        h.call('updateSoldiersFormation');
+        h.set('match.currentWave', wave - 1); h.call('advanceWave');
+        h.set('match.waveObjects', []);
+        for (let i = 0; i < count; i++) h.call('handleZombieSpawning', h.get('match.lastSpawn') + 1);
+        const bosses = [...h.get('zombies.children.entries')].filter(z => z.type === 'boss');
+        assert.equal(bosses.length, count);
+        for (const boss of bosses.slice(0, -1)) {
+            h.call('damageZombie', boss, boss.health);
+            assert.equal(h.get('match.soldierLimit'), limit);
+        }
+        h.call('damageZombie', bosses.at(-1), bosses.at(-1).health);
+        assert.equal(h.get('match.soldierLimit'), Math.min(24, limit + 2));
+        assert.equal(h.get('match.bossRewardPending'), true);
+        if (limit === 24) {
+            assert.equal(h.get('match.bossRewardOptions').includes('backup'), false);
+            continue;
+        }
+        h.set('match.bossRewardOptions', ['backup', 'damage']);
+        assert.equal(h.call('chooseBossReward', 'backup'), true);
+        assert.equal(h.get('match.numSoldiers'), limit + 2);
+        assert.equal(h.get('players.children.entries').length, limit + 2);
+        assert.match(h.get('soldiersText.text'), new RegExp(String(limit + 2)));
+    }
+});
+
+test('JG-125 la escena jugable ofrece BACK UP tras el jefe y permite sumar dos soldados', () => {
+    const source = fs.readFileSync(path.join(__dirname, 'review-cases-recent.js'), 'utf8');
+    const menu = fs.readFileSync(path.join(__dirname, 'review-regressions.html'), 'utf8');
+    for (const [limit, wave] of [[4, 5], [22, 25], [24, 25]]) {
+        const h = harness(); h.call('startGame');
+        const replay = { hidden: true, after() {} };
+        h.sandbox.document.getElementById = () => replay;
+        h.sandbox.document.createElement = () => ({ after() {} });
+        h.sandbox.location = { search: `?seed=125&stage=advanced&wave=${wave}&limit=${limit}`,
+            href: `http://localhost/tests/review-regressions.html?seed=125&stage=advanced&wave=${wave}&limit=${limit}#JG-125` };
+        h.sandbox.URLSearchParams = URLSearchParams;
+        h.sandbox.URL = URL;
+        h.sandbox.assert = (condition, message) => assert.ok(condition, message);
+        h.sandbox.compareFormationHold = () => '';
+        h.get('game').loop = { wake() {} };
+        vm.runInContext(source, h.sandbox);
+        h.get('cases')['JG-125'](h.scene);
+        assert.equal(h.get('match.soldierLimit'), limit);
+        assert.equal(h.get('match.numSoldiers'), limit);
+        const count = h.get('match.zombiesPerWave');
+        for (let i = 0; i < count; i++) h.call('handleZombieSpawning', h.get('match.lastSpawn') + 1);
+        for (const boss of [...h.get('zombies.children.entries')].filter(z => z.type === 'boss'))
+            h.call('damageZombie', boss, boss.health);
+        assert.equal(h.get('match.bossRewardPending'), true);
+        const offered = h.get('match.bossRewardOptions').includes('backup');
+        assert.equal(offered, limit < 24);
+        if (offered) {
+            assert.equal(h.call('chooseBossReward', 'backup'), true);
+            assert.equal(h.get('match.numSoldiers'), limit + 2);
+        }
+        assert.match(menu, new RegExp(`limit=${limit}#JG-125`));
+    }
+});
+
+test('JG-126 furgoneta: semilla, cargamento visible, daño parcial y pasajeros al romperla', () => {
+    function plan(seed) {
+        const h = harness(); h.call('startGame');
+        h.set('match.currentWave', 14); h.set('match.encounterSeed', seed);
+        h.set('match.encounterRandomState', seed);
+        h.set('match.encounterExposure', { gate: 2, road: 2, spikes: 2, barricade: 2, van: 2 });
+        h.call('planWaveObjects');
+        return { h, vans: h.get('match.waveObjects').filter(event => event.type === 'van')
+            .map(event => [event.lane, event.cargo, event.due]) };
+    }
+    let chosen;
+    for (let seed = 1; seed <= 200 && !chosen; seed++) {
+        const candidate = plan(seed);
+        if (candidate.vans.length) chosen = { seed, ...candidate };
+    }
+    assert.ok(chosen, 'alguna semilla debe programar la furgoneta');
+    assert.equal(JSON.stringify(plan(chosen.seed).vans), JSON.stringify(chosen.vans));
+    const { h } = chosen;
+    const event = h.get('match.waveObjects').find(item => item.type === 'van');
+    h.set('match.zombiesSpawned', 0);
+    h.call('updateWaveObjects', event.due + 1);
+    const van = h.get('zombies.children.entries').find(item => item.type === 'van');
+    assert.ok(van && event.done);
+    assert.equal(van.cargoHeads.list.length, event.cargo);
+    assert.ok(van.cargoHeads.list.every(head => head.texture.key === 'zombie-van-head'));
+    assert.equal(JSON.stringify(van.cargoHeads.list.map(head => [head.x, head.y])),
+        JSON.stringify(Array.from({ length: event.cargo }, (_, index) =>
+            [index % 2 === 0 ? -27 : 27, index < 2 ? 49 : 23])));
+    assert.equal(van.cargoWindowFrame.texture.key, 'zombie-van-window-frame');
+    van.y = 175;
+    h.call('updateEntities');
+    assert.equal(van.cargoHeads.y, van.y - van.height / 2);
+    assert.equal(van.cargoHeads.x, van.x);
+    assert.equal(van.cargoWindowFrame.y, van.y);
+    h.call('damageZombie', van, 1, false);
+    assert.equal(h.get('zombies.children.entries').filter(item => item.type === 'normal').length, 0);
+    h.call('damageZombie', van, van.health, false);
+    assert.equal(van.cargoHeads.active, false);
+    assert.equal(van.cargoWindowFrame.active, false);
+    const passengers = h.get('zombies.children.entries').filter(item => item.type === 'normal');
+    assert.equal(passengers.length, event.cargo);
+    assert.ok(passengers.every(item => item.y <= h.get('GAME_HEIGHT') - 360));
+    assert.equal(h.get('match.lives'), h.get('STARTING_LIVES'));
+    for (const passenger of passengers) h.call('removeZombie', passenger);
+    assert.equal(h.get('match.zombiesInWave'), 0);
+});
+
+test('JG-126 dos pasajeros asoman delante y cuatro ocupan ambas ventanas laterales', () => {
+    const h = harness(); h.call('startGame'); h.call('clearSoldierPowerups');
+    for (const cargo of [2, 4]) {
+        h.call('spawnZombie', 'van', 200, cargo);
+        const van = h.get('zombies.children.entries').at(-1);
+        assert.equal(JSON.stringify(van.cargoHeads.list.map(head => [head.x, head.y])),
+            JSON.stringify(cargo === 2 ? [[-27, 49], [27, 49]] :
+                [[-27, 49], [27, 49], [-27, 23], [27, 23]]));
+        assert.ok(van.cargoHeads.list[0].y > van.cargoHeads.list.at(-1).y || cargo === 2,
+            'los asientos delanteros están en la parte inferior de la imagen');
+        assert.ok(van.cargoHeads.list.every(head => Math.abs(head.x) + 8 > van.width / 2),
+            'las cabezas sobresalen del costado de la carrocería');
+        h.call('removeZombie', van);
+    }
+});
+
+test('JG-126 escapar descuenta cada pasajero una sola vez, incluso varias furgonetas y sin vidas negativas', () => {
+    const h = harness(); h.call('startGame'); h.call('clearSoldierPowerups');
+    h.set('match.waveObjects', []); h.set('match.zombiesSpawned', 0);
+    h.set('match.zombiesPerWave', 99);
+    h.set('match.lives', 8);
+    h.call('spawnZombie', 'van', 260, 3);
+    h.call('spawnZombie', 'van', 156, 2);
+    const vans = [...h.get('zombies.children.entries')].filter(item => item.type === 'van');
+    for (const van of vans) van.y = h.get('GAME_OVER_THRESHOLD') + 1;
+    h.call('updateEntities');
+    assert.equal(h.get('match.lives'), 3);
+    assert.equal(h.get('match.livesLost'), 5);
+    h.call('updateEntities');
+    assert.equal(h.get('match.livesLost'), 5);
+    h.call('spawnZombie', 'van', 260, 4);
+    h.get('zombies.children.entries').at(-1).y = h.get('GAME_OVER_THRESHOLD') + 1;
+    h.call('updateEntities');
+    assert.equal(h.get('match.lives'), 0);
+    assert.equal(h.get('match.gameOver'), true);
+});
+
 test('PO-37 la tabla comparte las pantallas Phaser START y GAME OVER', () => {
     let summary;
     let restarts = 0;
@@ -1510,7 +1947,7 @@ test('PO-33 el corte pierde solo soldados tocados, conserva cuerpos y cadencias 
     assert.match(h.get('finalStatsText.text'), /Road: /);
 });
 
-test('PO-33 túnel y barandilla causan bajas en la entrada y permiten acoplarse en ambas paredes sin caer', () => {
+test('PO-33 túnel y barandilla causan bajas en la entrada y respetan ambos bordes sin caer', () => {
     for (const count of [8, 16, 24]) for (const kind of ['tunnel', 'rail']) for (const direction of [-1, 1]) {
         const h = harness(); h.call('startGame'); h.call('clearSoldierPowerups');
         h.set('match.soldierLimit', h.get('MAX_SOLDIERS')); // Capacidad desbloqueada para la prueba fisica.
@@ -1526,11 +1963,11 @@ test('PO-33 túnel y barandilla causan bajas en la entrada y permiten acoplarse 
         }
         assert.equal(h.get('match.roadLosses'), 0);
         assert.equal(h.get('match.numSoldiers'), count);
-        assert.ok(count === 24 || h.get('match.edgeFormationStep') > 0,
-            '24 soldados ya llenan las tres filas; los demás permiten acoplarse');
+        assert.equal(h.get('match.edgeFormationStep'), 0,
+            'la pared no modifica la formación al mantener el movimiento horizontal');
         assert.ok(h.get('players.children.entries').every(s => s.x - 10 >= h.get('roadSection.left') - 1e-6 && s.x + 10 <= h.get('roadSection.right') + 1e-6));
         assert.ok(original.every(s => h.get('players.children.entries').includes(s)));
-        // Intento de desplegarse al alejarse: también respeta las paredes.
+        // Alejarse del borde conserva la formación y respeta las paredes.
         for (let i = 0; i < 10; i++) h.call('moveSoldiers', -direction * 5, true);
         assert.ok(h.get('players.children.entries').every(s => s.x - 10 >= h.get('roadSection.left') - 1e-6 && s.x + 10 <= h.get('roadSection.right') + 1e-6));
         h.set('roadSection.y', 900); h.call('applyRoadContact');
@@ -1904,7 +2341,7 @@ test('arrastrar no teletransporta el grupo y respeta límites con 1 y 8 soldados
     assert.ok(Math.min(...positions) >= h.get('PLAYER_WIDTH') / 2);
     h.get('cursors').left.isDown = true;
     h.call('handlePlayersMovement');
-    assert.equal(h.call('getFormationBounds', h.get('players').children.entries).right, h.get('GAME_WIDTH'));
+    assert.ok(h.call('getFormationBounds', h.get('players').children.entries).right < h.get('GAME_WIDTH'));
 });
 
 test('PO-36 continúa fuera del canvas, ignora otro dedo y limpia al cancelar o reiniciar', () => {
@@ -3130,37 +3567,6 @@ test('la preferencia de movimiento se actualiza en vivo sin duplicar listeners n
 });
 
 
-test('la fila trasera se alinea con el borde que se toca y vuelve al centro al salir', () => {
-    const h = harness();
-    h.call('startGame');
-    h.set('match.soldierLimit', h.get('MAX_SOLDIERS')); // Capacidad desbloqueada para la prueba fisica.
-    h.set('match.numSoldiers', 16);
-    h.call('updateSoldiersFormation');
-    const group = [...h.get('players.children.entries')];
-    group[8].nextShotAt = 321;
-    const left = () => h.call('handlePlayersMovement');
-    h.get('cursors').left.isDown = true;
-    for (let i = 0; i < 100; i++) left();
-    const rear = group.slice(8);
-    assert.equal(h.get('match.formationEdge'), -1);
-    assert.equal(Math.min(...rear.map(s => s.x)), group[0].x);
-    const position = rear[0].x;
-    left();
-    assert.equal(rear[0].x, position);
-    h.get('cursors').left.isDown = false;
-    h.call('moveSoldiers', 60);
-    const rowCenter = row => (row[0].x + row.at(-1).x) / 2;
-    assert.ok(Math.abs(rowCenter(group.slice(0, 8)) - rowCenter(rear)) <= h.get('SOLDIER_SPACING'));
-    assert.equal(h.get('match.formationEdge'), 0);
-    h.scene.input.emit('pointerdown', { id: 1, x: 0, isDown: true });
-    h.scene.input.emit('pointermove', { id: 1, x: 1000, isDown: true });
-    assert.equal(h.get('match.formationEdge'), 1);
-    assert.equal(Math.max(...rear.map(s => s.x)), group[7].x);
-    assert.deepEqual(h.get('players.children.entries'), group);
-    assert.equal(rear[0].nextShotAt, 321);
-    assert.ok(group[7].x - group[0].x + group[0].width <= h.get('MAX_FORMATION_WIDTH'));
-});
-
 test('la recolocacion no desplaza una fila a traves de una franja de pinchos', () => {
     const h = harness();
     h.call('startGame');
@@ -3253,62 +3659,6 @@ test('el indice reduce comprobaciones en una oleada densa con 16 soldados', t =>
     t.diagnostic(`50 iteraciones: ${baseline} -> ${indexed} comprobaciones por iteracion; ${before.toFixed(1)} -> ${after.toFixed(1)} ms total`);
 });
 
-
-test('cuatro soldados pasan de 4-0 a 3-1 y 2-2 con pulsaciones separadas y se centran al salir', () => {
-    const h = harness();
-    h.call('startGame');
-    h.set('match.numSoldiers', 4);
-    h.call('updateSoldiersFormation');
-    const soldiers = [...h.get('players.children.entries')];
-    soldiers[3].nextShotAt = 451;
-    const rows = () => {
-        const frontY = Math.min(...soldiers.map(soldier => soldier.y));
-        const front = soldiers.filter(soldier => soldier.y === frontY).length;
-        return [front, soldiers.length - front];
-    };
-    const keyboard = h.get('cursors');
-    const tick = () => h.call('handlePlayersMovement');
-    assert.deepEqual(rows(), [4, 0]);
-    keyboard.left.isDown = true;
-    for (let frame = 0; frame < 100; frame++) tick();
-    assert.deepEqual(rows(), [3, 1]);
-    assert.equal(soldiers[3].x, soldiers[0].x);
-    keyboard.left.isDown = false;
-    tick();
-    keyboard.left.isDown = true;
-    tick();
-    assert.deepEqual(rows(), [2, 2]);
-    keyboard.left.isDown = false;
-    keyboard.right.isDown = true;
-    for (let frame = 0; frame < 30; frame++) { h.set('match.simulationTick', frame); tick(); }
-    assert.deepEqual(rows(), [4, 0]);
-    assert.deepEqual(h.get('players.children.entries'), soldiers);
-    assert.equal(soldiers[3].nextShotAt, 451);
-});
-
-test('un segundo arrastre sigue permitiendo pasar inmediatamente a 2-2', () => {
-    const h = harness();
-    h.call('startGame');
-    h.set('match.numSoldiers', 4);
-    h.call('updateSoldiersFormation');
-    const input = h.scene.input;
-    const drag = (event, x) => input.emit(event, { id: 1, x, isDown: event !== 'pointerup' });
-    drag('pointerdown', 0);
-    drag('pointermove', 1000);
-    drag('pointermove', 1100);
-    assert.equal(h.get('match.edgeFormationStep'), 1);
-    const soldiers = h.get('players.children.entries');
-    assert.equal(soldiers[3].x, soldiers[2].x);
-    drag('pointerup', 1100);
-    drag('pointerdown', 0);
-    drag('pointermove', 10);
-    assert.equal(h.get('match.edgeFormationStep'), 2);
-    assert.notEqual(soldiers[1].y, soldiers[2].y);
-    drag('pointermove', -120);
-    for (let i = 0; i < 24; i++) h.call('update', 0);
-    assert.equal(h.get('match.formationEdge'), 0);
-    assert.ok(soldiers.every(soldier => soldier.y === soldiers[0].y));
-});
 
 test('el aviso deja tiempo sin marcador incluso a la cadencia maxima', () => {
     const h = harness();
@@ -3452,84 +3802,6 @@ test('el aviso del jefe es distinto y permanece visible durante la pausa', () =>
     assert.equal(marker.text, 'ZOMBIES');
 });
 
-test('mantener la flecha en ambos bordes pasa una sola vez de 3-1 a 2-2', () => {
-    for (const side of ['left', 'right']) {
-        const h = harness();
-        h.call('startGame');
-        h.set('match.lastSpawn', Infinity);
-        h.set('match.numSoldiers', 4);
-        h.call('updateSoldiersFormation');
-        const arrows = h.get('cursors');
-        const group = [...h.get('players.children.entries')];
-        const frontCount = () => group.filter(soldier => soldier.y === group[0].y).length;
-        arrows[side].isDown = true;
-        for (let i = 0; i < 80 && !h.get('match.formationEdge'); i++) h.call('update', 0);
-        assert.equal(frontCount(), 3);
-        for (let i = 0; i < 10; i++) h.call('update', 0);
-        assert.equal(frontCount(), 3);
-
-        h.call('togglePause');
-        h.call('update', 2000, 2000);
-        assert.equal(frontCount(), 3);
-        h.call('togglePause');
-        for (let i = 0; i < 60; i++) h.call('update', 0);
-        assert.equal(frontCount(), 2);
-        assert.equal(h.get('match.edgeFormationStep'), 2);
-        assert.deepEqual(h.get('players.children.entries'), group);
-    }
-});
-
-test('soltar la flecha en el borde cancela la espera', () => {
-    const h = harness();
-    h.call('startGame');
-    h.set('match.lastSpawn', Infinity);
-    h.set('match.numSoldiers', 4);
-    h.call('updateSoldiersFormation');
-    const arrows = h.get('cursors');
-    arrows.left.isDown = true;
-    for (let i = 0; i < 80 && !h.get('match.formationEdge'); i++) h.call('update', 0);
-    assert.equal(h.get('match.edgeFormationStep'), 1);
-    arrows.left.isDown = false;
-    for (let i = 0; i < 30; i++) h.call('update', 0);
-    assert.equal(h.get('match.edgeHoldStartedAt'), null);
-    assert.equal(h.get('match.edgeFormationStep'), 1);
-});
-
-
-test('mantener el ratón quieto en el borde pasa a dos filas y soltar cancela la espera', () => {
-    const h = harness();
-    h.call('startGame');
-    h.set('match.lastSpawn', Infinity);
-    h.set('match.numSoldiers', 4);
-    h.call('updateSoldiersFormation');
-    const drag = (event, x) => h.scene.input.emit(event, { id: 0, x, isDown: event !== 'pointerup' });
-    const advance = (frames) => {
-        for (let frame = 0; frame < frames; frame++) h.call('update', 0);
-    };
-    for (const [edge, inside] of [[-300, -200], [800, 700]]) {
-        drag('pointerdown', 260);
-        drag('pointermove', edge);
-        assert.equal(h.get('match.edgeFormationStep'), 1);
-        advance(10);
-        drag('pointerup', edge);
-        advance(30);
-        assert.equal(h.get('match.edgeFormationStep'), 1);
-
-        drag('pointerdown', edge);
-        drag('pointermove', inside);
-        advance(24);
-        assert.equal(h.get('match.formationEdge'), 0);
-        drag('pointermove', edge);
-        assert.equal(h.get('match.edgeFormationStep'), 1);
-        advance(24);
-        assert.equal(h.get('match.edgeFormationStep'), 2);
-        drag('pointermove', inside);
-        advance(24);
-        assert.equal(h.get('match.formationEdge'), 0);
-        drag('pointerup', inside);
-    }
-});
-
 test('JG-88 las variantes tempranas aparecen de una en una', () => {
     const h = harness();
     for (const wave of [1, 2, 3, 4, 5, 6]) {
@@ -3557,97 +3829,6 @@ test('daño y cadencia permanentes comparten el 90% de las mejoras', () => {
     const counts = Array(3).fill(0);
     for (let i = 0; i < 100; i++) counts[h.call('pickPowerupType', (i + 0.5) / 100)]++;
     assert.deepEqual([counts[DAMAGE], counts[SPEED], counts[RAPID_FIRE]], [45, 45, 10]);
-});
-
-test('insistir en el borde equilibra todas las filas que admiten recolocacion', () => {
-    for (const side of ['left', 'right']) {
-        for (const [count, expected] of [[8, [4, 4]], [15, [8, 7]], [16, [6, 5, 5]], [18, [6, 6, 6]], [24, [8, 8, 8]]]) {
-            const h = harness();
-            h.call('startGame');
-            h.call('clearSoldierPowerups');
-            h.set('match.lastSpawn', Infinity);
-            h.set('match.soldierLimit', h.get('MAX_SOLDIERS')); // Capacidad desbloqueada para la prueba fisica.
-            h.set('match.numSoldiers', count);
-            h.call('updateSoldiersFormation');
-            h.get('cursors')[side].isDown = true;
-            for (let tick = 0; tick < 220; tick++) h.call('update', 0);
-            const soldiers = h.get('players.children.entries');
-            const rows = [...new Set(soldiers.map(soldier => soldier.y))]
-                .map(y => soldiers.filter(soldier => soldier.y === y));
-            const widths = rows.map(row => row.at(-1).x - row[0].x);
-            assert.deepEqual(rows.map(row => row.length), expected);
-            if (widths.length === 3) assert.ok(widths[2] <= Math.min(widths[0], widths[1]) + 1e-6);
-        }
-    }
-});
-
-test('el desacople queda anclado al borde y acelera con teclado y arrastre', () => {
-    for (const side of [-1, 1]) {
-        for (const count of [8, 16]) {
-            const h = harness({}, 'compact');
-            h.call('startGame');
-            h.call('clearSoldierPowerups');
-            h.set('match.lastSpawn', Infinity);
-            h.set('match.soldierLimit', h.get('MAX_SOLDIERS')); // Capacidad desbloqueada para la prueba fisica.
-            h.set('match.numSoldiers', count);
-            h.call('updateSoldiersFormation');
-            h.call('moveSoldiers', side * 1000, true);
-            const stages = count === 8 ? 4 : 5;
-            for (let i = 1; i < stages; i++) h.call('repositionFormationAtEdge', side, true);
-            const arrow = h.get('cursors')[side === -1 ? 'right' : 'left'];
-            arrow.isDown = true;
-            const changes = [];
-            let previous = stages;
-            for (let tick = 0; tick < 100; tick++) {
-                h.set('match.simulationTick', tick);
-                h.call('handlePlayersMovement');
-                const step = h.get('match.edgeFormationStep');
-                if (step !== previous) changes.push(tick);
-                if (step) {
-                    const bounds = h.call('getFormationBounds', h.get('players.children.entries'));
-                    assert.ok(Math.abs(side < 0 ? bounds.left : bounds.right - h.get('GAME_WIDTH')) < 1e-6);
-                }
-                previous = step;
-            }
-            assert.equal(previous, 0);
-            assert.ok(changes[2] - changes[1] <= changes[1] - changes[0]);
-        }
-    }
-});
-
-
-test('JG-50 compara cuatro etapas de arrastre con dos distancias en ambos bordes', () => {
-    const h = harness({}, 'compact');
-    h.set('match.soldierLimit', h.get('MAX_SOLDIERS'));
-    h.call('startGame');
-    vm.runInContext(fs.readFileSync(path.join(__dirname, 'formation-opening.js'), 'utf8'), h.sandbox);
-    assert.equal(h.get('compareDragOpening')(h.scene, assert.ok), '20, 40, 60, 80 px / 15, 30, 45, 60 px');
-});
-
-test('un peligro impide descompactar hasta que se despeja el recorrido de la fila', () => {
-    const h = harness({}, 'compact');
-    h.call('startGame');
-    h.call('clearSoldierPowerups');
-    h.set('match.soldierLimit', h.get('MAX_SOLDIERS')); // Capacidad desbloqueada para la prueba fisica.
-    h.set('match.numSoldiers', 8);
-    h.call('updateSoldiersFormation');
-    h.call('moveSoldiers', -h.get('GAME_WIDTH'), true);
-    h.call('repositionFormationAtEdge', -1, true);
-    const soldiers = h.get('players.children.entries');
-    const spacing = h.get('SOLDIER_SPACING');
-    soldiers.forEach(soldier => { soldier.x += spacing; });
-    const { left, right } = h.call('getFormationBounds', soldiers);
-    const target = h.call('getFormationSlots', soldiers.length, (left + right) / 2, 0, 1);
-    const index = target.findIndex((slot, i) => slot.y !== soldiers[i].y);
-    const from = soldiers[index];
-    const to = target[index];
-    const circle = h.scene.add.circle((from.x + to.x) / 2, (from.y + to.y) / 2, 2);
-    h.get('soldierPowerups').push({ circle });
-    h.call('repositionFormationAtEdge', 1, false);
-    assert.equal(h.get('match.edgeFormationStep'), 2);
-    h.get('soldierPowerups').pop();
-    h.call('repositionFormationAtEdge', 1, false);
-    assert.equal(h.get('match.edgeFormationStep'), 1);
 });
 
 test('JG-88 los carriles no se reservan ni aparecen parejas', () => {
@@ -3684,34 +3865,6 @@ test('JG-64 romper el tronco libera la mejora y el zombi sin duplicar el impacto
     assert.equal(h.get('match.bulletDamage'), 2);
     assert.equal(pickup.active, false);
 });
-
-test('el desacople anclado espera si hay un objeto en el recorrido y conserva la separación 4-4', () => {
-    for (const obstacle of ['gate', 'spikeStrip', 'barricade']) {
-        const h = harness({}, 'compact');
-        h.call('startGame');
-        h.call('clearSoldierPowerups');
-        h.set('match.soldierLimit', h.get('MAX_SOLDIERS')); // Capacidad desbloqueada para la prueba fisica.
-        h.set('match.numSoldiers', 8);
-        h.call('updateSoldiersFormation');
-        h.call('moveSoldiers', -1000, true);
-        for (let i = 1; i < 4; i++) h.call('repositionFormationAtEdge', -1, true);
-        const soldiers = h.get('players.children.entries');
-        assert.ok(soldiers[5].x - soldiers[4].x >= h.get('SOLDIER_SPACING'));
-        const slots = h.call('getFormationSlots', 8, 0, -1, 3);
-        const i = slots.findIndex((s, i) => s.y !== soldiers[i].y);
-        const shape = h.scene.add.circle((slots[i].x + soldiers[i].x) / 2,
-            (slots[i].y + soldiers[i].y) / 2, 2);
-        if (obstacle === 'gate') h.get('soldierPowerups').push({circle: shape});
-        else h.set(obstacle, {shape});
-        h.call('moveSoldiers', 100, true);
-        assert.equal(h.get('match.edgeFormationStep'), 4);
-        if (obstacle === 'gate') h.get('soldierPowerups').pop();
-        else h.set(obstacle, null);
-        h.call('moveSoldiers', 100, true);
-        assert.equal(h.get('match.edgeFormationStep'), 3);
-    }
-});
-
 
 test('JG-66 una explosión que termina la oleada avanza una sola vez tras todas las bajas', () => {
     const h = harness(); h.call('startGame');
@@ -4369,30 +4522,6 @@ test('JG-99 el menú abre túneles jugables a ambos lados con repetición y cont
         const shot = fakeBullet(h, rockX, 240);
         h.call('handleBulletCollisions');
         assert.equal(shot.active, false);
-    }
-});
-
-test('JG-101 conserva la formación al salir de ambos bordes y al perder soldados', () => {
-    for (const count of [4, 8, 16, 24]) for (const side of [-1, 1]) {
-        const h = harness(); h.call('startGame'); h.call('clearSoldierPowerups');
-        h.set('match.soldierLimit', h.get('MAX_SOLDIERS'));
-        h.set('match.numSoldiers', count); h.call('updateSoldiersFormation');
-        if (!h.call('changeFormationStep', 1)) continue;
-        const base = h.get('match.edgeFormationStep');
-        h.call('moveSoldiers', side * 2000, true);
-        assert.equal(h.get('match.edgeEntryStep'), base);
-        h.call('repositionFormationAtEdge', side, true);
-        assert.ok(h.get('match.edgeFormationStep') > base);
-        if (count >= 16) {
-            h.call('repositionFormationAtEdge', side, true);
-            assert.ok(h.get('match.edgeFormationStep') > base + 1);
-        }
-        h.set('match.numSoldiers', count - 1); h.call('updateSoldiersFormation');
-        const restored = Math.min(base, h.get('match.edgeFormationStep'));
-        assert.ok(h.get('match.edgeFormationStep') >= 0);
-        for (let i = 0; i < 10; i++) h.call('moveSoldiers', -side * 20, true);
-        assert.equal(h.get('match.edgeFormationStep'), restored);
-        assert.equal(h.get('match.formationEdge'), 0);
     }
 });
 

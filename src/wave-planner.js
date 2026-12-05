@@ -235,6 +235,18 @@ function planWaveObjects(match, settings, carry = []) {
         match.zombiePlan.push({ type, laneIndex: Math.floor(encounterRandom(match) * ZOMBIE_SPAWN_LANES),
             continues: false, paired: false });
     }
+    // Un explorador pequeño ocasional en un arcén: selección y lado fijos por semilla.
+    if (wave >= 8 && encounterRandom(match) < 0.22) {
+        const index = Math.floor(encounterRandom(match) * match.zombiePlan.length);
+        if (match.zombiePlan[index]?.type !== 'medic')
+            match.zombiePlan[index] = { ...match.zombiePlan[index], type: 'mini',
+                laneIndex: encounterRandom(match) < 0.5 ? 0 : ZOMBIE_SPAWN_LANES - 1 };
+    }
+    if (wave >= 12 && encounterRandom(match) < 0.28) {
+        const index = Math.floor(encounterRandom(match) * match.zombiePlan.length);
+        if (match.zombiePlan[index] && !['medic', 'mini'].includes(match.zombiePlan[index].type))
+            match.zombiePlan[index] = { ...match.zombiePlan[index], type: 'smart' };
+    }
 }
 
 // El plan decide cuando toca intentar una entrada; la escena comprueba el trafico.

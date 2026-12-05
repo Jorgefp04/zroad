@@ -33,15 +33,69 @@ function createGameTextures() {
 
     {
         const { width, height } = ZOMBIE_TYPES.van;
-        art.clear().fillStyle(0x1b262f).fillRoundedRect(2, 4, width - 4, height - 8, 8);
-        art.fillStyle(0x718c9b).fillRoundedRect(6, 8, width - 12, height - 16, 5);
-        art.fillStyle(0xb9d9db).fillRect(12, 14, width - 24, 16);
-        art.fillStyle(0x202c32).fillRect(10, height - 25, width - 20, 12);
-        art.fillStyle(0xffc478).fillRect(7, height - 12, 10, 5).fillRect(width - 17, height - 12, 10, 5);
+        // Vista desde arriba: el frontal mira hacia abajo, en la dirección de avance.
+        art.clear().fillStyle(0x131a20).fillRoundedRect(0, 15, 8, 17, 3)
+            .fillRoundedRect(width - 8, 15, 8, 17, 3)
+            .fillRoundedRect(0, 51, 8, 18, 3)
+            .fillRoundedRect(width - 8, 51, 8, 18, 3);
+        art.fillStyle(0x1b262f).fillRoundedRect(2, 3, width - 4, height - 5, 7);
+        art.fillStyle(0x718c9b).fillRoundedRect(6, 7, width - 12, height - 13, 5);
+        // Puertas traseras de carga y techo largo, propios de una furgoneta.
+        art.fillStyle(0x9bb2ba).fillRoundedRect(17, 9, width - 34, 39, 3);
+        art.fillStyle(0x485d69).fillRect(width / 2, 10, 2, 35);
+        art.fillStyle(0xb7c9ca).fillRect(20, 12, 9, 2).fillRect(width - 29, 12, 9, 2);
+        art.fillStyle(0x253945).fillRect(16, 48, width - 32, 2);
+        art.fillStyle(0x8ea7b0).fillRoundedRect(17, 51, width - 34, 19, 3);
+        // Las ventanillas delanteras están junto al parabrisas inferior.
+        for (const x of [3, width - 16]) for (const y of [15, 41]) {
+            art.fillStyle(0x111f26).fillRoundedRect(x, y, 13, 19, 2);
+            art.fillStyle(0x3e7080).fillRect(x + 2, y + 2, 9, 15);
+        }
+        art.fillStyle(0x152a32).fillRoundedRect(18, 57, width - 36, 11, 2);
+        art.fillStyle(0xb9d9db).fillRect(21, 59, width - 42, 3);
+        art.fillStyle(0x425963).fillRect(19, 68, width - 38, 2);
+        art.fillStyle(0x667f8b).fillRoundedRect(16, 71, width - 32, 5, 2);
+        art.fillStyle(0x151f26).fillRect(19, 76, width - 38, 2);
+        art.fillStyle(0xdf5c51).fillRect(7, 7, 9, 4).fillRect(width - 16, 7, 9, 4);
+        art.fillStyle(0xffe6a1).fillRect(7, 73, 10, 5).fillRect(width - 17, 73, 10, 5);
         art.generateTexture('zombie-van', width, height);
+        art.clear().fillStyle(0x243b39).fillRoundedRect(2, 11, 12, 7, 3);
+        art.fillStyle(0x86b58b).fillCircle(8, 8, 7);
+        art.fillStyle(0x35463c).fillRoundedRect(3, 2, 10, 4, 2);
+        art.fillStyle(0xe4f0bb).fillRect(4, 7, 2, 2).fillRect(10, 7, 2, 2);
+        art.fillStyle(0x263531).fillRect(6, 12, 5, 1);
+        art.generateTexture('zombie-van-head', 16, 18);
+        // El marco pasa por delante de los hombros y deja las cabezas sobresalir
+        // del contorno lateral. Es independiente para conservar la colisión del vehículo.
+        art.clear();
+        for (const y of [29, 55]) {
+            art.fillStyle(0x253945).fillRect(2, y, 14, 4).fillRect(width - 16, y, 14, 4);
+            art.fillStyle(0xb0c3c4).fillRect(3, y, 12, 1).fillRect(width - 15, y, 12, 1);
+        }
+        art.generateTexture('zombie-van-window-frame', width, height);
+    }
+    {
+        const { width, height } = ZOMBIE_TYPES.mini;
+        art.clear().fillStyle(0x302a31).fillRoundedRect(4, 6, 12, 19, 3);
+        art.fillStyle(0xd5a36d).fillRoundedRect(6, 8, 8, 12, 2);
+        art.fillStyle(0x8dd3ad).fillCircle(10, 7, 6);
+        art.fillStyle(0x121f25).fillRect(5, 6, 11, 3);
+        art.fillStyle(0xececa7).fillRect(7, 7, 2, 2).fillRect(12, 7, 2, 2);
+        art.fillStyle(0x282c33).fillRect(4, 22, 5, 5).fillRect(12, 22, 5, 5);
+        art.generateTexture('zombie-mini', width, height);
+    }
+    {
+        const { width, height } = ZOMBIE_TYPES.smart;
+        art.clear().fillStyle(0x1b2b38).fillRoundedRect(6, 9, width - 12, height - 12, 4);
+        art.fillStyle(0x66b8d4).fillRoundedRect(9, 15, width - 18, 19, 3);
+        art.fillStyle(0x263b45).fillRect(5, 33, 8, 10).fillRect(width - 13, 33, 8, 10);
+        art.fillStyle(0x28383d).fillCircle(width / 2, 12, 10);
+        art.fillStyle(0xcef9f2).fillRect(7, 9, width - 14, 5);
+        art.fillStyle(0x1a232a).fillRect(11, 10, 4, 3).fillRect(width - 15, 10, 4, 3);
+        art.generateTexture('zombie-smart', width, height);
     }
     for (const [type, { width, height, color }] of Object.entries(ZOMBIE_TYPES)) {
-        if (type === 'van') continue;
+        if (['van', 'mini', 'smart'].includes(type)) continue;
         const fast = type === 'fast';
         const boss = type === 'boss';
         const broad = type === 'tough' || boss;
@@ -359,10 +413,16 @@ function showFormationHint(rear, slots) {
 }
 
 function updateEntryWarning(time) {
-    const visible = !match.gameOver && match.zombiesSpawned < match.zombiesPerWave &&
+    const visible = !match.gameOver && getZombieGroup().type !== 'mini' &&
+        !match.warnedZombieBlocked &&
+        match.zombiesSpawned < match.zombiesPerWave &&
         match.lastSpawn > time && match.lastSpawn - time <= match.entryWarningLead;
     const x = visible ? getNextZombieX() : null;
     if (x !== null) {
+        if (match.warnedZombieIndex !== match.zombiesSpawned) {
+            match.warnedZombieIndex = match.zombiesSpawned;
+            match.warnedZombieX = x;
+        }
         entryMarker.x = x;
         const boss = isBossWave();
         const label = boss ? 'BOSS INCOMING' : 'ZOMBIES';
