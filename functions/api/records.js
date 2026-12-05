@@ -1,7 +1,26 @@
-const headers = { 'Cache-Control': 'no-store' };
+const allowedOrigins = new Set(['https://localhost', 'capacitor://localhost']);
 
-function reply(data, status = 200) {
-    return Response.json(data, { status, headers });
+function corsHeaders(request) {
+    const headers = new Headers({ 'Cache-Control': 'no-store', 'Vary': 'Origin' });
+    const origin = request?.headers?.get('Origin');
+    if (allowedOrigins.has(origin)) {
+        headers.set('Access-Control-Allow-Origin', origin);
+        headers.set('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+        headers.set('Access-Control-Allow-Headers', 'Content-Type');
+    }
+    return headers;
+}
+
+function reply(data, status = 200, request) {
+    return Response.json(data, { status, headers: corsHeaders(request) });
+}
+
+export function onRequestOptions({ request }) {
+    if (!allowedOrigins.has(request.headers.get('Origin')))
+        return reply({ error: 'Origen no permitido' }, 403, request);
+    if (!['GET', 'POST'].includes(request.headers.get('Access-Control-Request-Method')))
+        return reply({ error: 'Metodo no permitido' }, 405, request);
+    return new Response(null, { status: 204, headers: corsHeaders(request) });
 }
 
 async function topFive(db) {
@@ -11,7 +30,9 @@ async function topFive(db) {
     return results;
 }
 
-export async function onRequestGet({ env }) {
+export async function onRequestGet({ env, request }) {
+    const reply = (data, status = 200) => Response.json(data,
+        { status, headers: corsHeaders(request) });
     if (!env.LEADERBOARD_DB) return reply({ error: 'Ranking no configurado' }, 503);
     try {
         return reply({ records: await topFive(env.LEADERBOARD_DB) });
@@ -22,6 +43,8 @@ export async function onRequestGet({ env }) {
 }
 
 export async function onRequestPost({ env, request }) {
+    const reply = (data, status = 200) => Response.json(data,
+        { status, headers: corsHeaders(request) });
     if (!env.LEADERBOARD_DB) return reply({ error: 'Ranking no configurado' }, 503);
     if (!request.headers.get('content-type')?.startsWith('application/json')) {
         return reply({ error: 'Se espera JSON' }, 415);

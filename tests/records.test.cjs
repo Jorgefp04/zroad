@@ -6,6 +6,32 @@ const path = require('node:path');
 const source = fs.readFileSync(path.join(__dirname, '../functions/api/records.js'), 'utf8');
 const api = import('data:text/javascript,' + encodeURIComponent(source));
 
+test('AR-17: preflight Android y cabeceras CORS incluso en errores', async () => {
+    const { onRequestOptions, onRequestGet, onRequestPost } = await api;
+    const origin = 'https://localhost';
+    const preflight = onRequestOptions({ request: new Request('https://zroad.pages.dev/api/records',
+        { method: 'OPTIONS', headers: { Origin: origin,
+            'Access-Control-Request-Method': 'POST',
+            'Access-Control-Request-Headers': 'content-type' } }) });
+    assert.equal(preflight.status, 204);
+    assert.equal(preflight.headers.get('Access-Control-Allow-Origin'), origin);
+    assert.match(preflight.headers.get('Access-Control-Allow-Headers'), /Content-Type/i);
+    const missingDb = await onRequestGet({ env: {}, request: new Request('https://zroad.pages.dev/api/records',
+        { headers: { Origin: origin } }) });
+    assert.equal(missingDb.status, 503);
+    assert.equal(missingDb.headers.get('Access-Control-Allow-Origin'), origin);
+    const badPost = await onRequestPost({ env: { LEADERBOARD_DB: {} },
+        request: new Request('https://zroad.pages.dev/api/records',
+            { method: 'POST', headers: { Origin: origin }, body: '{}' }) });
+    assert.equal(badPost.status, 415);
+    assert.equal(badPost.headers.get('Access-Control-Allow-Origin'), origin);
+    const denied = onRequestOptions({ request: new Request('https://zroad.pages.dev/api/records',
+        { method: 'OPTIONS', headers: { Origin: 'https://example.com',
+            'Access-Control-Request-Method': 'POST' } }) });
+    assert.equal(denied.status, 403);
+    assert.equal(denied.headers.get('Access-Control-Allow-Origin'), null);
+});
+
 function database() {
     const rows = [];
     return {
@@ -44,6 +70,21 @@ function request(name, score, number, method = 'POST') {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name, score, submissionId }) });
 }
+
+test('AR-17: GET y POST validos permiten leer el ranking desde la WebView', async () => {
+    const { onRequestGet, onRequestPost } = await api;
+    const env = { LEADERBOARD_DB: database() };
+    const origin = 'https://localhost';
+    const get = await onRequestGet({ env, request: new Request('https://zroad.pages.dev/api/records',
+        { headers: { Origin: origin } }) });
+    assert.equal(get.headers.get('Access-Control-Allow-Origin'), origin);
+    assert.deepEqual((await get.json()).records, []);
+    const payload = request('Android', 123, 17);
+    payload.headers.set('Origin', origin);
+    const post = await onRequestPost({ env, request: payload });
+    assert.equal(post.headers.get('Access-Control-Allow-Origin'), origin);
+    assert.equal((await post.json()).position, 1);
+});
 
 test('ranking vacío, cinco puestos, empate, sexto, reintento y carrera', async () => {
     const { onRequestGet, onRequestPost } = await api;
