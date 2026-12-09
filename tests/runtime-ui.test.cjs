@@ -2,6 +2,25 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const labels = require('../src/ui/labels.js');
 const input = require('../src/runtime/input-rules.js');
+const viewport = require('../src/runtime/viewport-rules.js');
+const fs = require('node:fs');
+const path = require('node:path');
+
+test('AR-18: pantallas altas usan el area util sin deformar el ancho del mundo', () => {
+    for (const [width, height] of [[390, 844], [320, 900], [360, 780]]) {
+        const logical = viewport.logicalHeight(width, height);
+        const scale = width / 520;
+        assert.ok(logical > 700);
+        assert.ok(Math.abs(logical * scale - height) < 1);
+    }
+    assert.equal(viewport.logicalHeight(1200, 900), 700);
+    assert.equal(viewport.logicalHeight(0, 0), 700);
+    const index = fs.readFileSync(path.join(__dirname, '../index.html'), 'utf8');
+    assert.match(index, /viewport-fit=cover/);
+    assert.match(index, /safe-area-inset-top/);
+    assert.match(index, /id="game-surface"/);
+    assert.match(index, /src\/runtime\/viewport-rules\.js/);
+});
 
 test('AR-16: el ranking acorta nombres por caracteres y muestra vacios', () => {
     assert.deepEqual(labels.rankingRow({ name: '🧟'.repeat(21), score: 100 }, 0),

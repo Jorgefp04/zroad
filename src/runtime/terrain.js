@@ -1,7 +1,7 @@
 // Adaptador Phaser: usa el estado compartido de la escena.
 
 // Los tramos no usan cuerpos físicos; el mecanismo del puente recibe balas.
-function spawnRoadSection(kind, lane = 1, lanes = 3, tunnelSpikes = null) {
+function spawnRoadSection(kind, lane = 1, lanes = 3, tunnelSpikes = null, tunnelReward = null) {
     if (roadSection || !ROAD_SECTION_KINDS.includes(kind)) return false;
     const laneWidth = GAME_WIDTH / ZOMBIE_SPAWN_LANES;
     lane = Phaser.Math.Clamp(lane, 0, ZOMBIE_SPAWN_LANES - (isRoadGap(kind) ? 1 : lanes));
@@ -34,6 +34,32 @@ function spawnRoadSection(kind, lane = 1, lanes = 3, tunnelSpikes = null) {
             return false;
         }
     }
+    if (kind === 'tunnel' && tunnelReward) {
+        const { lane: rewardLane, offsetY, spikeOffsetY } = tunnelReward;
+        const rewardX = getLaneCenter(rewardLane);
+        const spikeWidth = 30;
+        const spikeInset = 33;
+        if (![lane - 1, lane + lanes].includes(rewardLane) ||
+            rewardLane < 0 || rewardLane >= ZOMBIE_SPAWN_LANES ||
+            offsetY !== ROAD_SECTION_HEIGHT / 2 + 55 ||
+            spikeOffsetY !== ROAD_SECTION_HEIGHT / 2 + 100 ||
+            closedLaneBlocks(rewardX, POWERUP_SIZE) ||
+            [-1, 1].some(side => closedLaneBlocks(rewardX + side * spikeInset, spikeWidth)) ||
+            !createPickup.call(this, rewardX,
+                roadSection.y + offsetY, PICKUP_TYPES.DAMAGE)) {
+            clearRoadSection();
+            return false;
+        }
+        const pickup = powerups.children.entries.at(-1);
+        pickup.tunnelReward = true;
+        roadSection.tunnelReward = { pickup, offsetY };
+        roadSection.rewardSpikes = [-1, 1].map(side => ({
+            shape: { x: rewardX + side * spikeInset,
+                y: roadSection.y + spikeOffsetY,
+                width: spikeWidth, height: SPIKE_HEIGHT },
+            offsetY: spikeOffsetY, hadLoss: false
+        }));
+    }
     if (kind === 'bridge') match.bridgesSpawned++;
     drawRoadSection();
     return true;
@@ -41,6 +67,8 @@ function spawnRoadSection(kind, lane = 1, lanes = 3, tunnelSpikes = null) {
 
 function clearRoadSection(preserveFormation = false) {
     if (!roadSection) return;
+    if (roadSection.tunnelReward?.pickup.active)
+        roadSection.tunnelReward.pickup.destroy();
     roadSection.art.destroy();
     roadSection.marker.destroy();
     roadSection = null;
@@ -108,12 +136,12 @@ function roadBlocksSweep(swept) {
 function roadBlocksEntry(entry, section = roadSection) {
     if (ZDRoadRules.roadBlocksEntry(entry, section, GAME_WIDTH, GAME_HEIGHT,
         SOLDIER_POWERUP_SPEED)) return true;
-    const spike = section?.tunnelSpike?.shape;
-    if (!spike) return false;
-    return ZDRoadRules.roadBlocksEntry(entry, {
-        kind: 'cut', left: spike.x - spike.width / 2, right: spike.x + spike.width / 2,
-        y: spike.y, height: spike.height
-    }, GAME_WIDTH, GAME_HEIGHT, SOLDIER_POWERUP_SPEED);
+    return [section?.tunnelSpike?.shape,
+        ...(section?.rewardSpikes ?? []).map(spike => spike.shape)]
+        .filter(Boolean).some(spike => ZDRoadRules.roadBlocksEntry(entry, {
+            kind: 'cut', left: spike.x - spike.width / 2, right: spike.x + spike.width / 2,
+            y: spike.y, height: spike.height
+        }, GAME_WIDTH, GAME_HEIGHT, SOLDIER_POWERUP_SPEED));
 }
 
 function applyRoadContact(movement = 0) {
@@ -140,6 +168,10 @@ function updateRoadSection(time) {
     roadSection.y += SOLDIER_POWERUP_SPEED;
     if (roadSection.tunnelSpike)
         roadSection.tunnelSpike.shape.y = roadSection.y + roadSection.tunnelSpike.offsetY;
+    for (const spike of roadSection.rewardSpikes ?? [])
+        spike.shape.y = roadSection.y + spike.offsetY;
+    if (roadSection.tunnelReward?.pickup.active)
+        roadSection.tunnelReward.pickup.y = roadSection.y + roadSection.tunnelReward.offsetY;
     drawRoadSection();
     applyRoadContact.call(this);
     if (!match.gameOver) applyTunnelSpikeContact.call(this);
@@ -155,6 +187,10 @@ function updateRoadSection(time) {
 function applyTunnelSpikeContact(movement = 0) {
     if (roadSection?.tunnelSpike)
         applyObstacleContact.call(this, roadSection.tunnelSpike, 'spikeLosses', movement);
+    for (const spike of roadSection?.rewardSpikes ?? []) {
+        if (match.gameOver) break;
+        applyObstacleContact.call(this, spike, 'spikeLosses', movement);
+    }
 }
 
 function spawnSpikeStrip(preferredLane, size) {
@@ -382,7 +418,21 @@ function activateClosedLane(lane) {
         const bounds = getRoadBounds(activeBosses[0].y, activeBosses[0].height);
         const spacing = activeBosses[0].width + TRAFFIC_GAP + 8;
         const middle = (bounds.left + bounds.right) / 2;
-        activeBosses.forEach((boss, index) => {
+        const generator = activeBosses.find(boss => boss.bossStyle === 'generator');
+        if (generator) {
+            generator.x = GAME_WIDTH / 2;
+            const placed = [generator];
+            for (const boss of activeBosses.filter(other => other !== generator)) {
+                const candidates = [generator.x - spacing, generator.x + spacing];
+                const valid = candidates.filter(x =>
+                    x - boss.width / 2 >= bounds.left && x + boss.width / 2 <= bounds.right &&
+                    placed.every(other => Math.abs(x - other.x) >=
+                        (boss.width + other.width) / 2 + TRAFFIC_GAP));
+                if (valid.length) boss.x = valid.sort((a, b) =>
+                    Math.abs(a - boss.x) - Math.abs(b - boss.x))[0];
+                placed.push(boss);
+            }
+        } else activeBosses.forEach((boss, index) => {
             boss.x = Phaser.Math.Clamp(middle + (index - (activeBosses.length - 1) / 2) * spacing,
                 bounds.left + boss.width / 2, bounds.right - boss.width / 2);
         });

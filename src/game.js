@@ -2,7 +2,10 @@
 const BEST_SCORE_KEY = 'zombie-defense.best-score';
 const EFFECT_VOLUME_KEY = 'zombie-defense.effect-volume';
 const GAME_WIDTH = 520;
-const GAME_HEIGHT = 700;
+const gameContainer = typeof document === 'object' ? document.getElementById('game-surface') : null;
+const GAME_HEIGHT = typeof ZDViewportRules === 'object'
+    ? ZDViewportRules.logicalHeight(gameContainer?.clientWidth,
+        gameContainer?.clientHeight, GAME_WIDTH) : 700;
 const SIMULATION_HZ = 60;
 const SIMULATION_STEP_MS = 1000 / SIMULATION_HZ;
 const MAX_FRAME_DELTA_MS = 250;
@@ -51,6 +54,9 @@ const BOSS_WAVE = 5;
 const TURRET_FIRE_MULTIPLIER = 2;
 const TURRET_Y = GAME_HEIGHT - 132;
 const BOSS_MAX_SIMULTANEOUS = 3;
+const BOSS_HEALTH_PER_TIER = 150;
+const BOSS_GROUP_ENTRY_INTERVAL_MS = 1100;
+const BOSS_SUMMON_INTERVAL_MS = 1500;
 const BOSS_SHOT_INTERVAL_MS = 1500;
 const BOSS_SHOT_SPEED = 3.2;
 const BOSS_PATROL_SPEED = 2.4;
@@ -60,13 +66,13 @@ const ZOMBIE_TYPES = {
     normal: { width: ZOMBIE_WIDTH, height: ZOMBIE_HEIGHT, color: 0xff0000, speed: 1, bonusHealth: 0 },
     fast: { width: 28, height: 48, color: 0xff8844, speed: 1.65, bonusHealth: 0 },
     tough: { width: 42, height: 38, color: 0xaa44ff, speed: 0.7, bonusHealth: 2 },
-    medic: { width: 38, height: 46, color: 0x40db99, speed: 0.22, bonusHealth: 4 },
+    medic: { width: 38, height: 46, color: 0x40db99, speed: 0.11, bonusHealth: 4 },
     mini: { width: 20, height: 28, color: 0xd5a36d, speed: 1.25, bonusHealth: 0 },
     smart: { width: 34, height: 46, color: 0x66b8d4, speed: 1.05, bonusHealth: 1 },
     van: { width: 64, height: 82, color: 0x7d9bb0, speed: 0.52, bonusHealth: 7 },
     boss: { width: 80, height: 70, color: 0x9955dd, speed: 0.35, bonusHealth: 100 }
 };
-const INITIAL_ZOMBIES_PER_WAVE = 7;
+const INITIAL_ZOMBIES_PER_WAVE = 6;
 const ZOMBIES_PER_WAVE_INCREASE = 3;
 const ZOMBIE_SPAWN_LANES = 5;
 const PAIRED_ZOMBIE_FIRST_WAVE = 7;
@@ -111,13 +117,12 @@ const ROAD_DAMAGE_CELL_WIDTH = 24;
 const ROAD_DAMAGE_MAX_ROWS = 5;
 const SPIKE_SPEED = 2;
 const SPIKE_WARNING_DISTANCE = 96;
-const BASE_SPAWN_INTERVAL = 2000;
-const SPAWN_INTERVAL_REDUCTION = 100;
-const MIN_SPAWN_INTERVAL = 500;
+const BASE_SPAWN_INTERVAL = 1600;
+const SPAWN_INTERVAL_REDUCTION = 90;
+const MIN_SPAWN_INTERVAL = 400;
 const POWERUP_SIZE = 25;
-const SUPPLY_ENTRY_MIN_MS = 600;
-const SUPPLY_ENTRY_SPREAD_MS = 600;
-const SUPPLY_ENTRY_DURATION_FRACTION = 0.12;
+const OBJECT_ENTRY_START_FRACTION = 0.25;
+const OBJECT_ENTRY_SPREAD_FRACTION = 0.55;
 const POWERUP_FALL_SPEED = 3;
 const PICKUP_TYPES = { RAPID_FIRE: 0, DAMAGE: 1, SPEED: 2, MEDKIT: 3, PIERCING: 4 };
 const EARLY_POWERUP_FIRST_WAVE = 2;
@@ -183,7 +188,7 @@ const config = {
     type: Phaser.AUTO,
     width: GAME_WIDTH,
     height: GAME_HEIGHT,
-    parent: 'game',
+    parent: 'game-surface',
     scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
     physics: {
         default: 'arcade',
@@ -279,6 +284,7 @@ function stepSimulation() {
     updateWaveObjects.call(this, time);
     updateDecoy(time);
     handleZombieSpawning.call(this, time);
+    updateBossSummons.call(this, time);
     updateLightObstacles.call(this, time);
     updateEntryWarning(time);
     updateEntities.call(this);
@@ -378,8 +384,9 @@ function planWaveObjects(carry = []) {
         WAVE_OBJECT_MIN_DURATION_MS, ENCOUNTER_THREAT_RAMP_WAVES, SPIKE_FIRST_WAVE, ENCOUNTER_THREAT_START, ENCOUNTER_THREAT_MAX,
         ENCOUNTER_WINDOW_MS, GAME_WIDTH, STARTING_LIVES, ENCOUNTER_AID_REST_WAVES, ZOMBIE_SPAWN_LANES,
         ENCOUNTER_RETRY_LIMIT_MS, GATE_WIDTHS, SPIKE_WIDTHS, ROAD_DAMAGE_CELL_WIDTH, ROAD_DAMAGE_MAX_ROWS,
-        ROAD_OBSTACLE_ORDER, ROAD_SECTION_KINDS, SUPPLY_ENTRY_DURATION_FRACTION, SUPPLY_ENTRY_MIN_MS, SUPPLY_ENTRY_SPREAD_MS,
-        FAST_FIRST_WAVE, TOUGH_FIRST_WAVE, BOSS_WAVE, PICKUP_TYPES, POWERUP_DAMAGE_CHANCE, POWERUP_SPEED_CHANCE}, carry);
+        ROAD_OBSTACLE_ORDER, ROAD_SECTION_KINDS, OBJECT_ENTRY_START_FRACTION, OBJECT_ENTRY_SPREAD_FRACTION,
+        FAST_FIRST_WAVE, TOUGH_FIRST_WAVE, BOSS_WAVE, BOSS_WIDTH: ZOMBIE_TYPES.boss.width,
+        TRAFFIC_GAP, PICKUP_TYPES, POWERUP_DAMAGE_CHANCE, POWERUP_SPEED_CHANCE}, carry);
 }
 
 

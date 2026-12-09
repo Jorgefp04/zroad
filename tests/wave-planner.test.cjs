@@ -13,15 +13,16 @@ const settings = {
     SPIKE_WIDTHS: [48, 72, 96], ROAD_DAMAGE_CELL_WIDTH: 24,
     ROAD_DAMAGE_MAX_ROWS: 5, ROAD_OBSTACLE_ORDER: ['car', 'tire', 'cone', 'log'],
     ROAD_SECTION_KINDS: ['cut', 'tunnel', 'rail', 'bridge'],
-    SUPPLY_ENTRY_DURATION_FRACTION: 0.12, SUPPLY_ENTRY_MIN_MS: 600,
-    SUPPLY_ENTRY_SPREAD_MS: 600, FAST_FIRST_WAVE: 4, TOUGH_FIRST_WAVE: 6,
-    BOSS_WAVE: 5, PICKUP_TYPES: { RAPID_FIRE: 0, DAMAGE: 1, SPEED: 2 },
+    OBJECT_ENTRY_START_FRACTION: 0.25, OBJECT_ENTRY_SPREAD_FRACTION: 0.55,
+    FAST_FIRST_WAVE: 4, TOUGH_FIRST_WAVE: 6,
+    BOSS_WAVE: 5, BOSS_WIDTH: 80, TRAFFIC_GAP: 6,
+    PICKUP_TYPES: { RAPID_FIRE: 0, DAMAGE: 1, SPEED: 2 },
     POWERUP_DAMAGE_CHANCE: 0.45, POWERUP_SPEED_CHANCE: 0.45
 };
 
 function campaign(seed, magnet) {
-    const state = createMatchState({ initialZombies: 7, initialZombieHealth: 1,
-        initialSpawnInterval: 2000, baseFireRate: 250, startingLives: 3,
+    const state = createMatchState({ initialZombies: 6, initialZombieHealth: 1,
+        initialSpawnInterval: 1600, baseFireRate: 250, startingLives: 3,
         shotSoundCooldown: 80 });
     state.encounterSeed = seed;
     state.encounterRandomState = seed;
@@ -30,8 +31,8 @@ function campaign(seed, magnet) {
     for (let wave = 1; wave <= 50; wave++) {
         state.currentWave = wave;
         state.zombiesPerWave = wave % 5 === 0
-            ? Math.min(3, 1 + Math.floor((wave - 5) / 10)) : 7 + (wave - 1) * 3;
-        state.spawnInterval = Math.max(500, 2000 - (wave - 1) * 100);
+            ? Math.min(3, 1 + Math.floor((wave - 5) / 10)) : 6 + (wave - 1) * 3;
+        state.spawnInterval = Math.max(400, 1600 - (wave - 1) * 90);
         state.zombiesSpeed = 2 + (wave - 1) * 0.3 / 7;
         state.waveStartedAt = wave * 1000;
         state.lives = 2;
@@ -189,4 +190,126 @@ test('JG-91: 200 semillas introducen túneles con daño gradualmente y dejan rut
         }
     }
     assert.ok(encounters > 0);
+});
+
+test('JG-139: cajas, botiquines y tramos varian su entrada sin adelantarse a zombis', () => {
+    const bins = { supply: new Set(), medkit: new Set(), road: new Set() };
+    let roads = 0;
+    for (let seed = 1; seed <= 500; seed++) {
+        const state = createMatchState({ initialZombies: 6, initialZombieHealth: 1,
+            initialSpawnInterval: 1600, baseFireRate: 250, startingLives: 3,
+            shotSoundCooldown: 80 });
+        Object.assign(state, { encounterSeed: seed, encounterRandomState: seed,
+            currentWave: 16, zombiesPerWave: 51, spawnInterval: 500,
+            zombiesSpeed: 2.4, waveStartedAt: 1000,
+            encounterExposure: { road: 2, spikes: 2, barricade: 2, scout: 2, gate: 2,
+                fast: 2, tough: 2 } });
+        planner.planWaveObjects(state, settings);
+        const duration = state.zombiesPerWave * state.spawnInterval;
+        for (const event of state.waveObjects.filter(e => bins[e.type])) {
+            const fraction = (event.due - state.waveStartedAt) / duration;
+            assert.ok(fraction >= 0.25 && fraction <= 0.8, `${event.type}: ${fraction}`);
+            assert.equal(planner.isEventDue(event, state, event.due - 1, 0), false);
+            bins[event.type].add(Math.min(2, Math.floor((fraction - 0.25) / 0.55 * 3)));
+            if (event.type === 'road') roads++;
+        }
+        const supply = state.waveObjects.find(e => e.guaranteed);
+        assert.ok(supply && !supply.expires);
+        assert.equal(supply.progress, Infinity);
+        const medkit = state.waveObjects.find(e => e.type === 'medkit');
+        if (medkit) assert.ok(Math.abs(supply.due - medkit.due) >= 1200);
+    }
+    assert.ok(roads > 20, `tramos encontrados: ${roads}`);
+    for (const [type, positions] of Object.entries(bins))
+        assert.deepEqual([...positions].sort(), [0, 1, 2], `${type} debe aparecer temprano, a mitad y tarde`);
+});
+
+test('JG-139: un tramo tardio se conserva si acaba pronto la ronda o interviene un jefe', () => {
+    const road = { type: 'road', card: 'road', cost: 2, due: 16000, expires: 21500,
+        progress: Infinity, done: false, offeredWave: 6 };
+    const state = { waveObjects: [road], deferredEncounters: [] };
+    assert.deepEqual(planner.prepareCarriedEncounters(state, true, 6000, 550), []);
+    state.waveObjects = [];
+    assert.deepEqual(planner.prepareCarriedEncounters(state, false, 9000, 550), [road]);
+    assert.equal(road.due, 16000);
+    assert.equal(road.expires, 21500);
+    state.waveObjects = [road];
+    assert.deepEqual(planner.prepareCarriedEncounters(state, false, 17000, 550), [road]);
+    assert.equal(road.due, 17550);
+    assert.equal(road.expires, 23050);
+});
+
+test('JG-139: en rondas de jefe el botiquin espera a que el jefe entre y no hay caja', () => {
+    for (let seed = 1; seed <= 120; seed++) {
+        const state = createMatchState({ initialZombies: 6, initialZombieHealth: 1,
+            initialSpawnInterval: 1600, baseFireRate: 250, startingLives: 3,
+            shotSoundCooldown: 80 });
+        Object.assign(state, { currentWave: 5, zombiesPerWave: 1,
+            waveStartedAt: 1000, encounterRandomState: seed });
+        planner.planWaveObjects(state, settings);
+        assert.ok(!state.waveObjects.some(event => event.guaranteed));
+        for (const medkit of state.waveObjects.filter(event => event.type === 'medkit'))
+            assert.ok(medkit.due >= state.waveStartedAt + 2560);
+    }
+});
+
+test('JG-137: jefe generador aparece por semilla desde la ronda diez y solo una vez', () => {
+    let generators = 0;
+    for (let seed = 1; seed <= 400; seed++) {
+        const state = createMatchState({ initialZombies: 6, initialZombieHealth: 1,
+            initialSpawnInterval: 1600, baseFireRate: 250, startingLives: 3,
+            shotSoundCooldown: 80 });
+        Object.assign(state, { currentWave: 25, zombiesPerWave: 3,
+            encounterRandomState: seed });
+        planner.planWaveObjects(state, settings);
+        const plan = JSON.stringify(state.zombiePlan);
+        state.encounterRandomState = seed;
+        planner.planWaveObjects(state, settings);
+        assert.equal(JSON.stringify(state.zombiePlan), plan);
+        const chosen = state.zombiePlan.filter(boss => boss.style === 'generator');
+        assert.ok(chosen.length <= 1);
+        if (chosen.length) assert.equal(state.zombiePlan[0].style, 'generator');
+        generators += chosen.length;
+    }
+    assert.ok(generators > 80 && generators < 200, `generadores: ${generators}`);
+});
+
+test('JG-140: uno de cada cuatro tuneles elegibles ofrece dano con pinchos y ruta libre', () => {
+    let tunnels = 0;
+    let rewards = 0;
+    for (let seed = 1; seed <= 2200; seed++) {
+        const state = createMatchState({ initialZombies: 6, initialZombieHealth: 1,
+            initialSpawnInterval: 1600, baseFireRate: 250, startingLives: 3,
+            shotSoundCooldown: 80 });
+        Object.assign(state, { currentWave: seed % 2 ? 16 : 21,
+            zombiesPerWave: 60, spawnInterval: 400, zombiesSpeed: 2.5,
+            encounterRandomState: seed,
+            closedLane: seed % 3 === 0 ? 0 : seed % 3 === 1 ? 4 : undefined,
+            encounterExposure: { road: 2, spikes: 2, gate: 2, barricade: 2,
+                scout: 2, fast: 2, tough: 2 } });
+        planner.planWaveObjects(state, settings);
+        const signature = JSON.stringify(state.waveObjects);
+        state.encounterRandomState = seed;
+        planner.planWaveObjects(state, settings);
+        assert.equal(JSON.stringify(state.waveObjects), signature);
+        for (const event of state.waveObjects.filter(e => e.roadKind === 'tunnel')) {
+            const start = Math.min(2, event.lane);
+            const outside = [start - 1, start + 3].filter(lane =>
+                lane >= 0 && lane < 5 && lane !== state.closedLane);
+            if (outside.length) tunnels++;
+            else assert.equal(event.tunnelReward, undefined);
+            if (!event.tunnelReward) continue;
+            rewards++;
+            const { lane, offsetY, spikeOffsetY } = event.tunnelReward;
+            assert.equal(offsetY, 245);
+            assert.equal(spikeOffsetY, 290);
+            assert.ok(outside.includes(lane));
+            assert.ok(lane < start || lane > start + 2);
+            assert.notEqual(lane, state.closedLane);
+            assert.ok([0, 1, 2].some(offset => start + offset !== state.closedLane));
+        }
+    }
+    assert.ok(tunnels > 200, `tuneles: ${tunnels}`);
+    assert.ok(Math.abs(rewards / tunnels - 0.25) < 0.04,
+        `premios ${rewards}/${tunnels}`);
 });

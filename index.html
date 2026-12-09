@@ -2,7 +2,7 @@
 <html>
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <title>Zombie Defense</title>
     <style>
         body {
@@ -12,18 +12,23 @@
             overflow: hidden;
         }
         #game {
-            width: 100vw;
+            box-sizing: border-box;
+            width: 100%;
             height: 100vh;
             height: 100dvh;
+            padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px)
+                env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
             position: relative;
             touch-action: none;
         }
+        #game-surface { width: 100%; height: 100%; position: relative; touch-action: none; }
         #game canvas { display: block; }
     </style>
     <link rel="stylesheet" href="src/records.css">
 </head>
 <body>
     <main id="game">
+    <div id="game-surface"></div>
     <section id="records" data-mode="menu" aria-label="Récords mundiales" hidden>
         <h2 id="records-title">Top 5 mundial</h2>
         <div id="records-summary" hidden>
@@ -56,6 +61,7 @@
     <script src="src/traffic-rules.js"></script>
     <script src="src/collision-rules.js"></script>
     <script src="src/runtime/input-rules.js"></script>
+    <script src="src/runtime/viewport-rules.js"></script>
     <script src="src/ui/labels.js"></script>
     <script src="src/runtime/visuals.js"></script>
     <script src="src/runtime/terrain.js"></script>

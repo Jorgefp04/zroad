@@ -35,7 +35,11 @@
         const parent = panel.parentElement.getBoundingClientRect();
         const scale = canvas.width / game.scale.gameSize.width;
         form.style.left = `${canvas.left - parent.left + canvas.width / 2}px`;
-        form.style.top = `${canvas.top - parent.top + 530 * scale}px`;
+        const offset = Math.max(0, (game.scale.gameSize.height - 700) / 2);
+        const bottom = window.visualViewport
+            ? window.visualViewport.offsetTop + window.visualViewport.height : window.innerHeight;
+        const desired = canvas.top + (530 + offset) * scale;
+        form.style.top = `${Math.max(canvas.top + 8, Math.min(desired, bottom - 58)) - parent.top}px`;
         form.style.width = `${Math.max(0, Math.min(canvas.width - 16, 410 * scale))}px`;
         form.style.transform = 'translateX(-50%)';
     }

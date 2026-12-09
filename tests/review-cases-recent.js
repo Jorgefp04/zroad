@@ -8,6 +8,213 @@ function prepareAdvancedEncounterReview(scene) {
 }
 
 const cases = {
+    'JG-140'(scene) {
+        const detail = cases['JG-74'](scene);
+        const event = match.waveObjects.find(entry => entry.tunnelReward);
+        assert(event, 'Usa una semilla con premio de túnel (7, 16 o 72 en ronda 16).');
+        const rewardLane = event.tunnelReward.lane;
+        const roadStart = Math.min(2, event.lane);
+        assert(rewardLane < roadStart || rewardLane > roadStart + 2,
+            'El premio debe estar delante de una futura pared lateral.');
+        match.lives = Math.max(match.lives, 16);
+        livesText.setText('Lives: ' + match.lives);
+        match.soldierLimit = Math.max(match.soldierLimit, 24);
+        match.numSoldiers = 16;
+        match.bulletDamage = Math.max(4, Math.ceil(match.currentZombieHealth / 2));
+        match.zombiesSpeed = Math.min(match.zombiesSpeed, 1.8);
+        updateSoldiersFormation.call(scene);
+        updateSoldierCountDisplay();
+        updateStatsDisplay();
+        const status = document.createElement('p');
+        document.getElementById('replay').after(status);
+        const startingDamage = match.bulletDamage;
+        scene.events.on('postupdate', () => {
+            const reward = roadSection?.tunnelReward?.pickup;
+            const wall = roadSection?.kind === 'tunnel'
+                ? Math.round(roadSection.y + roadSection.height / 2) : null;
+            status.textContent = `Semilla ${match.encounterSeed}; túnel ${event.done ?
+                event.seen ? 'visible' : 'entrando' : 'previsto'}; ` +
+                `carril del premio ${rewardLane + 1} (futura pared), borde ${wall ?? '-'}; ` +
+                `premio ${reward?.active ? 'fijo en ' + Math.round(reward.y) :
+                    event.done ? 'recogido o superado' : 'pendiente'}; ` +
+                `pinchos ${roadSection?.rewardSpikes ? 'en pantalla' : 'pendientes'}; ` +
+                `soldados ${match.numSoldiers}; bajas ${match.spikeLosses}; ` +
+                `daño ${match.bulletDamage} (antes ${startingDamage}).`;
+        });
+        return detail + ` Ve a por el premio de daño en el carril ${rewardLane + 1}, ` +
+            'que tapará la pared. Los dos tramos de pinchos dejan paso a una sola columna. ' +
+            'Después de recogerlo desplázate enseguida al túnel o chocarás contra la pared. ' +
+            'Prueba 16 soldados, pausa y repite.';
+    },
+    'JG-137'(scene) {
+        const detail = cases['JG-74'](scene);
+        match.zombiesPerWave = Math.min(BOSS_MAX_SIMULTANEOUS,
+            1 + Math.floor((match.currentWave - BOSS_WAVE) / 10));
+        match.encounterRandomState = match.encounterSeed;
+        planWaveObjects();
+        match.warnedZombieIndex = -1;
+        match.warnedZombieX = null;
+        assert(isBossWave() && match.zombiePlan.some(entry => entry.style === 'generator'),
+            'Usa una semilla de jefe generador (por ejemplo, semilla 1).');
+        match.lives = Math.max(match.lives, 15);
+        livesText.setText('Lives: ' + match.lives);
+        match.soldierLimit = Math.max(match.soldierLimit, 8);
+        match.numSoldiers = 8;
+        match.zombiesSpeed = Math.min(match.zombiesSpeed, 2.5);
+        const health = match.currentZombieHealth + ZOMBIE_TYPES.boss.bonusHealth +
+            (Math.floor(match.currentWave / BOSS_WAVE) - 1) * BOSS_HEALTH_PER_TIER;
+        match.bulletDamage = Math.max(1, Math.ceil(health / 320));
+        updateSoldiersFormation.call(scene);
+        updateSoldierCountDisplay();
+        updateStatsDisplay();
+        const close = document.createElement('button');
+        close.textContent = 'Cerrar lateral izquierdo';
+        document.getElementById('replay').after(close);
+        close.onclick = () => {
+            activateClosedLane.call(scene, 0);
+            close.disabled = true;
+        };
+        const status = document.createElement('p');
+        close.after(status);
+        scene.events.on('postupdate', () => {
+            const generator = zombies.children.entries.find(zombie => zombie.active &&
+                zombie.bossStyle === 'generator');
+            status.textContent = `Jefes planificados ${match.zombiesPerWave}; ` +
+                `jefe generador ${generator ? 'vivo en X=' +
+                Math.round(generator.x) : 'derrotado'}; invocados en pantalla ` +
+                zombies.children.entries.filter(zombie => zombie.active && zombie.summoned)
+                    .map(zombie => zombie.type).join(', ') +
+                `; zombis en ronda ${match.zombiesInWave}; soldados ${match.numSoldiers}; ` +
+                `daño ${match.bulletDamage}.`;
+        });
+        return detail + ' El jefe verde permanece en el centro y convoca zombis normales, ' +
+            'rápidos, anchos, furgonetas y médicos por ' +
+            'los extremos. Cierra un lateral y comprueba la espera y el otro extremo; ' +
+            'observa cómo lo adelantan; derrota al jefe y luego a sus invocados para abrir ' +
+            'la recompensa. Pausa y repite.';
+    },
+    'JG-136'(scene) {
+        const detail = cases['JG-74'](scene);
+        const wave = match.currentWave;
+        match.lives = Math.max(match.lives, 12);
+        livesText.setText('Lives: ' + match.lives);
+        match.soldierLimit = Math.max(match.soldierLimit, 8);
+        match.numSoldiers = 8;
+        match.bulletDamage = Math.max(2, Math.ceil((match.currentZombieHealth + 4) / 5));
+        updateSoldiersFormation.call(scene);
+        updateSoldierCountDisplay();
+        updateStatsDisplay();
+        spawnZombie.call(scene, 'medic', getLaneCenter(2));
+        spawnZombie.call(scene, 'normal', getLaneCenter(3));
+        const [medic, patient] = zombies.children.entries.slice(-2);
+        medic.y = 125;
+        patient.y = 155;
+        patient.health = Math.max(1, patient.maxHealth - 2);
+        const expected = (match.currentZombieHealth + ZOMBIE_TYPES.medic.bonusHealth) * 20;
+        assert(medic.maxHealth === expected && medic.speedMultiplier === 0.11,
+            'El medico debe tener veinte veces su vida previa y media velocidad.');
+        const status = document.createElement('p');
+        document.getElementById('replay').after(status);
+        scene.events.on('postupdate', () => {
+            status.textContent = `Ronda ${wave}; medico ${medic.active ?
+                medic.health + '/' + expected : 'abatido'}; paciente ${patient.active ?
+                patient.health + '/' + patient.maxHealth : 'abatido'}; ` +
+                `botiquines ${powerups.children.entries.filter(p => p.active &&
+                    p.powerupType === PICKUP_TYPES.MEDKIT).length}; velocidad medico ${medic.speedMultiplier}.`;
+        });
+        return detail + ' Medico resistente y lento: dispara hasta abatirlo y observa ' +
+            'si cura al zombi vecino o deja botiquin. Cuentas con ocho soldados, dano y vidas ' +
+            'de asistencia. Muevete, pausa y repite; prueba las rondas 3 y 25.';
+    },
+    'JG-139'(scene) {
+        const detail = cases['JG-74'](scene);
+        match.lives = Math.max(match.lives, 12);
+        livesText.setText('Lives: ' + match.lives);
+        match.soldierLimit = Math.max(match.soldierLimit, 8);
+        prepareAdvancedEncounterReview(scene);
+        const status = document.createElement('p');
+        document.getElementById('replay').after(status);
+        const earlyFinish = document.createElement('button');
+        earlyFinish.textContent = 'Terminar pronto la ronda';
+        status.after(earlyFinish);
+        earlyFinish.onclick = () => {
+            if (match.gameOver || isBossWave()) return;
+            const pending = match.waveObjects.filter(event => !event.done && !event.guaranteed);
+            const wave = match.currentWave;
+            advanceWave.call(scene);
+            assert(pending.every(event => match.waveObjects.includes(event) ||
+                match.deferredEncounters.includes(event)),
+                'Los encuentros tardios deben seguir pendientes tras avanzar.');
+            status.dataset.carry = `${pending.length} encuentros conservados de la ronda ${wave}. `;
+        };
+        scene.events.on('postupdate', () => {
+            const duration = Math.max(WAVE_OBJECT_MIN_DURATION_MS,
+                match.zombiesPerWave * match.spawnInterval);
+            const planned = match.waveObjects.filter(event =>
+                ['supply', 'medkit', 'road'].includes(event.type));
+            status.textContent = (status.dataset.carry || '') +
+                `Ronda ${match.currentWave}; zombis ${match.zombiesSpawned}/${match.zombiesPerWave}; ` +
+                planned.map(event => `${event.type === 'road' ? event.roadKind : event.type} ` +
+                    `${event.offeredWave === match.currentWave ?
+                        Math.round((event.due - match.waveStartedAt) / duration * 100) + '%' : 'pendiente'} ` +
+                    `${event.seen ? 'visible' : event.done ? 'entrando' : 'esperando'}`).join('; ');
+        });
+        return detail + ' Observa que las cajas, botiquines y tramos entran en momentos ' +
+            'distintos despues de los primeros zombis. Cambia la semilla y usa Terminar pronto ' +
+            'para comprobar que los tramos pendientes pasan a la ronda siguiente. ' +
+            'Tienes soldados, dano y vidas extra; mueve, pausa y repite.';
+    },
+    'JG-135'(scene) {
+        const detail = cases['JG-106'](scene);
+        match.entryWarningLead = BOSS_ENTRY_WARNING_MS;
+        match.lastSpawn = simulationTime() + BOSS_ENTRY_WARNING_MS;
+        match.warnedZombieIndex = -1;
+        match.warnedZombieX = null;
+        updateEntryWarning(simulationTime());
+        const tier = Math.floor(match.currentWave / BOSS_WAVE) - 1;
+        const health = match.currentZombieHealth + ZOMBIE_TYPES.boss.bonusHealth +
+            tier * BOSS_HEALTH_PER_TIER;
+        match.bulletDamage = Math.max(3, Math.ceil(health / 60));
+        match.lives = Math.max(match.lives, 12);
+        livesText.setText('Lives: ' + match.lives);
+        updateStatsDisplay();
+        const status = document.createElement('p');
+        document.getElementById('replay').after(status);
+        scene.events.on('postupdate', () => {
+            const bosses = zombies.children.entries.filter(z => z.type === 'boss' && z.active);
+            status.textContent = `Aviso ${entryMarker.visible ? 'en el centro' : 'oculto'}; ` +
+                `jefes visibles ${bosses.filter(z => z.y + z.height / 2 > 0).length}; ` +
+                `fuego ${bossShots.length}; vida inicial ${health}; ` +
+                `entradas ${match.zombiesSpawned}/${match.zombiesPerWave}.`;
+        });
+        return detail + ' El aviso es central, pero los jefes entran por posiciones variables. ' +
+            'Desde la ronda 15 todos lanzan fuego; observa su separación y vida, ' +
+            'prueba cerrar un lateral antes de que entren y cambia la semilla. Pausa y repite.';
+    },
+    'JG-134'(scene) {
+        const detail = cases['JG-74'](scene);
+        clearSoldierPowerups();
+        match.lives = 9; livesText.setText('Lives: ' + match.lives);
+        if (match.currentWave > 1) {
+            match.soldierLimit = Math.max(match.soldierLimit, 8);
+            prepareAdvancedEncounterReview(scene);
+        } else {
+            match.numSoldiers = Math.min(4, match.soldierLimit);
+            updateSoldiersFormation.call(scene);
+            updateSoldierCountDisplay();
+        }
+        const status = document.createElement('p');
+        document.getElementById('replay').after(status);
+        scene.events.on('postupdate', () => {
+            status.textContent = `Ronda ${match.currentWave}: ` +
+                `${match.zombiesSpawned}/${match.zombiesPerWave} entradas; ` +
+                `intervalo ${match.spawnInterval} ms; ` +
+                `aviso ${entryMarker.visible ? 'visible' : 'oculto'}.`;
+        });
+        return detail + ' Comprueba las seis entradas iniciales y la cadencia; ' +
+            'al cambiar a presión avanzada observa una ronda más compacta. ' +
+            'Muévete, dispara, pausa y repite.';
+    },
     'ES-05'(scene) {
         cases['JG-74'](scene);
         clearRoadSection(); clearSoldierPowerups(); clearSpikeStrip();

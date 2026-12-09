@@ -61,6 +61,9 @@ function bossPatrolRandom(zombie) {
 }
 
 function moveBoss(zombie) {
+    // Conservar el carril de entrada hasta que el jefe sea visible.
+    if (zombie.y + zombie.height / 2 <= 0) return;
+    if (zombie.bossStyle !== 'generator') {
     if (simulationTime() >= zombie.patrolTurnAt) {
         if (bossPatrolRandom(zombie) < 0.7) zombie.patrolVelocity *= -1;
         zombie.patrolPace = 0.65 + bossPatrolRandom(zombie) * 0.8;
@@ -85,7 +88,8 @@ function moveBoss(zombie) {
     if (Math.abs(x - zombie.x) < 1e-6 && next !== zombie.x)
         zombie.patrolVelocity *= -1;
     zombie.x = x;
-    if (zombie.bossStyle === 'spitter' && zombie.y > 0 && simulationTime() >= zombie.nextShotAt) {
+    }
+    if (zombie.bossShootsFire && zombie.y > 0 && simulationTime() >= zombie.nextShotAt) {
         const target = players.children.entries.find(soldier => soldier.active);
         const shot = this.add.circle(zombie.x, zombie.y + zombie.height / 2, 8, 0xf19169);
         const distance = Math.max(1, target?.y - shot.y || 1);
@@ -147,7 +151,8 @@ function handleBulletCollisions() {
         let hit = false;
         for (const zombie of candidates) {
             if (match.bossRewardPending) return;
-            if (zombie.active && !bullet.hitZombies?.has(zombie) && checkCollision(bullet, zombie)) {
+            if (zombie.active && (zombie.type !== 'boss' || zombie.y + zombie.height / 2 > 0) &&
+                !bullet.hitZombies?.has(zombie) && checkCollision(bullet, zombie)) {
                 processBulletZombieHit.call(this, bullet, zombie);
                 hit = true;
                 if (!bullet.active) break;

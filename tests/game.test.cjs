@@ -9,6 +9,178 @@ const source = fs.readFileSync(path.join(__dirname, '../src/game.js'), 'utf8');
 const { createMatchState } = require('../src/match-state.js');
 const planner = require('../src/wave-planner.js');
 
+test('JG-134 rondas normales un zombi menos y entradas más seguidas con aviso intacto', () => {
+    for (const wave of [1, 2, 4, 6, 16, 25, 50]) {
+        const h = harness(); h.call('startGame'); h.call('clearSoldierPowerups');
+        h.set('match.currentWave', wave - 1);
+        h.call('advanceWave');
+        const boss = wave % 5 === 0;
+        const expected = boss ? Math.min(3, 1 + Math.floor((wave - 5) / 10))
+            : 6 + (wave - 1) * 3;
+        const interval = Math.max(400, 1600 - (wave - 1) * 90);
+        assert.equal(h.get('match.zombiesPerWave'), expected, `ronda ${wave}`);
+        assert.equal(h.get('match.spawnInterval'), interval, `cadencia de ronda ${wave}`);
+        if (boss) continue;
+        assert.equal(h.get('match.zombiePlan').length, expected);
+        assert.ok(expected * interval < (7 + (wave - 1) * 3) *
+            Math.max(500, 2000 - (wave - 1) * 100), 'la ventana prevista es más corta');
+        const due = h.get('match.lastSpawn');
+        h.call('updateEntryWarning', due - h.get('match.entryWarningLead') + 1);
+        const type = h.call('getZombieGroup').type;
+        if (type !== 'mini') assert.equal(h.get('entryMarker.visible'), true);
+        h.call('handleZombieSpawning', due + 1);
+        assert.equal(h.get('match.zombiesSpawned'), 1);
+        assert.equal(h.get('match.lastSpawn'), due + 1 + interval);
+    }
+});
+
+test('JG-135 cada jefe gana 150 vidas por cinco rondas y todos disparan desde la 15', () => {
+    for (const wave of [5, 10, 15, 20, 25]) {
+        const h = harness(); h.call('startGame'); h.call('clearSoldierPowerups');
+        h.set('match.currentWave', wave);
+        h.set('match.currentZombieHealth', wave);
+        h.set('match.zombiesPerWave', wave >= 25 ? 3 : wave >= 15 ? 2 : 1);
+        h.call('planWaveObjects');
+        for (const [index, style] of ['brute', 'weaver', 'spitter'].entries()) {
+            h.get('match.zombiePlan')[Math.min(index, h.get('match.zombiesPerWave') - 1)].style = style;
+            h.set('match.zombiesSpawned', Math.min(index, h.get('match.zombiesPerWave') - 1));
+            h.call('spawnZombie', 'boss');
+            const boss = h.get('zombies.children.entries').at(-1);
+            assert.equal(boss.health, wave + 100 + 150 * (wave / 5 - 1));
+            assert.equal(boss.maxHealth, boss.health);
+            assert.equal(boss.bossShootsFire, wave >= 15 || style === 'spitter');
+            boss.y = 100; boss.nextShotAt = 0;
+            const shots = h.get('bossShots.length');
+            h.call('moveBoss', boss);
+            assert.equal(h.get('bossShots.length'), shots + (boss.bossShootsFire ? 1 : 0));
+            h.call('removeZombie', boss);
+        }
+    }
+});
+
+test('JG-135 aviso central oculta entradas juntas y reproducibles incluso con lateral cerrado', () => {
+    function entry(wave, seed, closed) {
+        const h = harness(); h.call('startGame'); h.call('clearSoldierPowerups');
+        h.set('match.currentWave', wave);
+        h.set('match.zombiesPerWave', Math.min(3, 1 + Math.floor((wave - 5) / 10)));
+        h.set('match.zombiesSpawned', 0);
+        h.set('match.closedLane', closed);
+        h.set('match.encounterSeed', seed);
+        h.set('match.encounterRandomState', seed);
+        h.call('planWaveObjects');
+        h.set('match.waveObjects', []);
+        h.set('match.entryWarningLead', 2000);
+        h.set('match.lastSpawn', 1000);
+        const positions = [];
+        for (let index = 0; index < h.get('match.zombiesPerWave'); index++) {
+            const due = h.get('match.lastSpawn');
+            h.call('updateEntryWarning', due - 1000);
+            assert.equal(h.get('entryMarker.visible'), true);
+            assert.equal(h.get('entryMarker.x'), h.get('GAME_WIDTH') / 2);
+            const reserved = h.get('match.warnedZombieX');
+            assert.notEqual(reserved, null);
+            h.call('handleZombieSpawning', due + 1);
+            const boss = h.get('zombies.children.entries').at(-1);
+            assert.equal(boss.x, reserved, 'el aviso centrado conserva la posición reservada');
+            assert.equal(h.call('closedLaneBlocks', boss.x, boss.width), false);
+            positions.push(boss.x);
+            if (index + 1 < h.get('match.zombiesPerWave')) {
+                assert.equal(h.get('match.lastSpawn') - due, 1101);
+                assert.equal(h.get('match.entryWarningLead'), 1100);
+            }
+        }
+        const sorted = positions.slice().sort((a, b) => a - b);
+        for (let index = 1; index < sorted.length; index++)
+            assert.ok(sorted[index] - sorted[index - 1] >=
+                h.get('ZOMBIE_TYPES.boss.width') + h.get('TRAFFIC_GAP'));
+        return JSON.stringify(positions);
+    }
+    for (const wave of [5, 10, 15, 20, 25]) for (const closed of [undefined, 0, 4])
+        assert.equal(entry(wave, 135, closed), entry(wave, 135, closed));
+    const locations = new Set(Array.from({ length: 12 }, (_, seed) => entry(5, seed + 1)));
+    assert.ok(locations.size > 2, 'el jefe único no aparece siempre en el centro');
+});
+
+test('JG-135 el jefe reserva su posición y solo recibe disparos al ser visible', () => {
+    const h = harness(); h.call('startGame'); h.call('clearSoldierPowerups');
+    h.set('match.currentWave', 5);
+    h.set('match.zombiesPerWave', 1);
+    h.call('planWaveObjects');
+    h.call('spawnZombie', 'boss', h.call('getNextZombiePositions')[0]);
+    const boss = h.get('zombies.children.entries').at(-1);
+    const x = boss.x;
+    h.call('moveBoss', boss);
+    assert.equal(boss.x, x, 'el jefe espera fuera de pantalla en su carril');
+    const bullet = fakeBullet(h, x, boss.y, 1);
+    h.call('handleBulletCollisions');
+    assert.equal(boss.health, boss.maxHealth);
+    assert.equal(bullet.active, true);
+    boss.y = 100; bullet.y = 100;
+    h.call('handleBulletCollisions');
+    assert.equal(boss.health, boss.maxHealth - 1);
+    assert.equal(bullet.active, false);
+});
+
+test('JG-135 los jefes buscan entrada visible con túnel, guardarraíl o corte', () => {
+    for (const kind of ['tunnel', 'rail', 'cut']) {
+        const h = harness(); h.call('startGame'); h.call('clearSoldierPowerups');
+        h.set('match.currentWave', 5);
+        h.set('match.zombiesPerWave', 1);
+        h.set('match.encounterSeed', 135);
+        h.set('match.encounterRandomState', 135);
+        h.call('planWaveObjects');
+        h.set('match.waveObjects', []);
+        assert.equal(h.call('spawnRoadSection', kind, 1, 3), true);
+        h.set('match.lastSpawn', 1000);
+        h.set('match.entryWarningLead', 2000);
+        h.call('updateEntryWarning', 0);
+        assert.equal(h.get('entryMarker.x'), h.get('GAME_WIDTH') / 2);
+        const x = h.get('match.warnedZombieX');
+        assert.ok(h.call('canSpawnZombieAt', h.call('getZombieGroup'), x));
+        h.call('handleZombieSpawning', 1001);
+        assert.equal(h.get('zombies.children.entries').at(-1).x, x);
+        if (kind !== 'cut') {
+            assert.ok(x - 40 >= h.get('roadSection.left'));
+            assert.ok(x + 40 <= h.get('roadSection.right'));
+        }
+    }
+});
+
+test('JG-134 y JG-135 abren escenas jugables con pausa, repetición y ayudas avanzadas', () => {
+    const casesSource = fs.readFileSync(path.join(__dirname, 'review-cases-recent.js'), 'utf8');
+    const menu = fs.readFileSync(path.join(__dirname, 'review-regressions.html'), 'utf8');
+    for (const [id, wave] of [['JG-134', 1], ['JG-134', 16], ['JG-135', 5], ['JG-135', 15], ['JG-135', 25]]) {
+        const h = harness(); h.call('startGame');
+        const replay = { hidden: true, after() {} };
+        const elements = [];
+        h.sandbox.document.getElementById = () => replay;
+        h.sandbox.document.createElement = () => {
+            const element = { after() {}, append() {}, querySelectorAll: () => [] };
+            elements.push(element);
+            return element;
+        };
+        const query = wave === 1 ? '?seed=134' : `?seed=135&stage=advanced&wave=${wave}`;
+        h.sandbox.location = { search: query,
+            href: `http://localhost/tests/review-regressions.html${query}#${id}` };
+        h.sandbox.URLSearchParams = URLSearchParams;
+        h.sandbox.URL = URL;
+        h.sandbox.assert = (condition, message) => assert.ok(condition, message);
+        h.sandbox.compareFormationHold = () => '';
+        h.get('game').loop = { wake() {} };
+        vm.runInContext(casesSource, h.sandbox);
+        h.get('cases')[id](h.scene);
+        h.scene.events.emit('postupdate');
+        assert.equal(h.get('match.gameStarted'), true);
+        assert.equal(typeof replay.onclick, 'function');
+        assert.ok(elements.some(element => element.textContent?.includes('entradas')));
+        assert.match(menu, new RegExp(wave === 1 ? 'seed=134#JG-134' : `wave=${wave}#${id}`));
+        if (wave >= 15) {
+            assert.ok(h.get('match.lives') >= 8);
+            assert.ok(h.get('match.numSoldiers') >= 4);
+        }
+    }
+});
+
 test('ES-05 la escena jugable enlaza aviso y entrada con semilla fija y admite repetición', () => {
     const source = fs.readFileSync(path.join(__dirname, 'review-cases-recent.js'), 'utf8');
     const menu = fs.readFileSync(path.join(__dirname, 'review-regressions.html'), 'utf8');
@@ -110,7 +282,13 @@ test('ES-05 semillas y rondas conservan el carril anunciado, los minis no lo anu
         const entrant = h.get('zombies.children.entries').at(-1);
         assert.ok(entrant && h.get('match.zombiesSpawned') === 1);
         if (type === 'mini') assert.equal(warned, null);
-        else assert.equal(entrant.x, warned, `ronda ${wave} semilla ${seed}`);
+        else if (wave % 5 === 0) {
+            assert.equal(warned, h.get('GAME_WIDTH') / 2);
+            assert.equal(entrant.x, h.get('match.zombiePlan[0].style') === 'generator'
+                ? h.get('GAME_WIDTH') / 2 : h.get('match.zombiePlan[0].entryShift') +
+                h.get('GAME_WIDTH') / 2 - (h.get('match.zombiesPerWave') - 1) / 2 *
+                (h.get('ZOMBIE_TYPES.boss.width') + h.get('TRAFFIC_GAP')));
+        } else assert.equal(entrant.x, warned, `ronda ${wave} semilla ${seed}`);
         return JSON.stringify([type, warned, entrant.x]);
     }
     for (const wave of [3, 12, 16, 25]) for (const seed of [3, 11, 45])
@@ -548,19 +726,22 @@ test('JG-105 matar al médico sortea un único botiquín al 25% con semilla fija
     }
 });
 
-test('JG-106 jefes suben cien vidas por ronda y patrullan más rápido y ancho', () => {
+test('JG-106 jefes patrullan más rápido y ancho al entrar en pantalla', () => {
     const h = harness(); h.call('startGame'); h.call('clearSoldierPowerups');
     for (const [wave, factor] of [[5, 1], [10, 1.15], [25, 1.6]]) {
         h.set('match.currentWave', wave);
         h.set('match.zombiesPerWave', 1);
         h.set('match.zombiesSpawned', 0);
         h.call('planWaveObjects');
+        h.get('match.zombiePlan[0]').style = 'brute';
         h.call('spawnZombie', 'boss');
         const boss = h.get('zombies.children.entries').at(-1);
         boss.patrolTurnAt = Infinity;
-        assert.equal(boss.health, h.get('match.currentZombieHealth') + 100 * wave / 5);
+        assert.equal(boss.health, h.get('match.currentZombieHealth') + 100 +
+            150 * (wave / 5 - 1));
         assert.ok(Math.abs(boss.patrolVelocity) >= h.get('BOSS_PATROL_SPEED') * factor *
             (boss.bossStyle === 'spitter' ? 0.65 : 1) - 1e-8);
+        boss.y = 100;
         const start = boss.x;
         for (let frame = 0; frame < 60; frame++) h.call('moveBoss', boss);
         assert.ok(Math.abs(boss.x - start) > 40);
@@ -571,11 +752,12 @@ test('JG-106 jefes suben cien vidas por ronda y patrullan más rápido y ancho',
 test('JG-106 tres jefes patrullan por separado sin invadir el lateral cerrado', () => {
     for (const closed of [undefined, 0, 4]) {
         const h = harness(); h.call('startGame'); h.call('clearSoldierPowerups');
-        h.set('match.currentWave', 24); h.call('advanceWave');
         h.set('match.closedLane', closed);
+        h.set('match.currentWave', 24); h.call('advanceWave');
         for (let i = 0; i < 3; i++) h.call('handleZombieSpawning', h.get('match.lastSpawn') + 1);
         const bosses = [...h.get('zombies.children.entries')];
-        assert.equal(bosses.length, 3);
+        assert.equal(bosses.length, 3, `cierre ${closed}`);
+        bosses.forEach(boss => { boss.y = 100; });
         const xs = bosses.map(() => []);
         for (let tick = 0; tick < 720; tick++) {
             h.set('match.simulationTick', tick);
@@ -606,6 +788,7 @@ test('JG-106 los giros y cambios de ritmo siguen la semilla sin salir del carril
         h.set('match.closedLane', closed);
         for (let i = 0; i < 3; i++) h.call('handleZombieSpawning', h.get('match.lastSpawn') + 1);
         const bosses = h.get('zombies.children.entries');
+        bosses.forEach(boss => { boss.y = 100; });
         const samples = bosses.map(() => []);
         const changes = bosses.map(() => []);
         const lastDirections = bosses.map(boss => Math.sign(boss.patrolVelocity));
@@ -2474,7 +2657,7 @@ test('matar el último zombi avanza la oleada solo una vez', () => {
     const bullet = fakeBullet(h, zombie.x, zombie.y);
     h.call('processBulletZombieHit', bullet, zombie);
     assert.equal(h.get('match.currentWave'), 2);
-    assert.equal(h.get('match.zombiesPerWave'), 10);
+    assert.equal(h.get('match.zombiesPerWave'), 9);
     assert.equal(h.get('match.zombiesSpawned'), 0);
     assert.equal(h.get('match.score'), 10);
     h.call('checkWaveComplete');
@@ -2735,6 +2918,7 @@ test('la oleada cinco tiene un jefe que patrulla y otorga su recompensa una sola
     const boss = enemies[0];
     assert.equal(boss.type, 'boss');
     assert.ok(boss.healthBar.width > h.get('ZOMBIE_WIDTH'));
+    boss.y = 100;
     boss.x = h.get('GAME_WIDTH') - boss.width / 2;
     boss.patrolVelocity = Math.abs(boss.patrolVelocity);
     h.call('updateEntities');
@@ -2748,6 +2932,7 @@ test('la oleada cinco tiene un jefe que patrulla y otorga su recompensa una sola
 
     const replacement = enemies[0];
     assert.equal(replacement.type, 'boss');
+    replacement.y = 100;
     const bullet = fakeBullet(h, replacement.x, replacement.y, replacement.health);
     h.call('handleBulletCollisions');
     h.call('handleBulletCollisions');
@@ -2757,7 +2942,7 @@ test('la oleada cinco tiene un jefe que patrulla y otorga su recompensa una sola
     assert.equal(h.get('match.currentWave'), 5);
     assert.equal(h.call('chooseBossReward', 'damage'), true);
     assert.equal(h.get('match.currentWave'), 6);
-    assert.equal(h.get('match.zombiesPerWave'), 22);
+    assert.equal(h.get('match.zombiesPerWave'), 21);
 });
 
 
@@ -2954,24 +3139,24 @@ test('el record se conserva en memoria cuando localStorage esta bloqueado', () =
 });
 
 
-test('la primera oleada genera siete zombis y termina al eliminarlos', () => {
+test('JG-134 la primera oleada genera seis zombis y termina al eliminarlos', () => {
     const h = harness();
     h.call('startGame');
     // El caso aísla las bajas tras una oferta ya visible (espera cubierta en JG-87).
     h.get('match.waveObjects').filter(e => e.guaranteed).forEach(e => { e.seen = true; });
     const positions = new Set();
-    for (let i = 0; i < 7; i++) {
+    for (let i = 0; i < 6; i++) {
         h.call('handleZombieSpawning', h.get('match.lastSpawn') + 1);
         const zombie = h.get('zombies').children.entries.at(-1);
         positions.add(zombie.x);
         h.call('removeZombie', zombie);
     }
     h.call('handleZombieSpawning', h.get('match.lastSpawn') + 1);
-    assert.equal(h.get('match.zombiesSpawned'), 7);
-    assert.ok(positions.size >= 2 && positions.size <= 7);
+    assert.equal(h.get('match.zombiesSpawned'), 6);
+    assert.ok(positions.size >= 2 && positions.size <= 6);
     assert.equal(h.get('match.zombiesInWave'), 0);
     h.call('checkWaveComplete');
-    assert.equal(h.get('match.zombiesPerWave'), 10);
+    assert.equal(h.get('match.zombiesPerWave'), 9);
     assert.equal(h.get('match.currentWave'), 2);
 });
 
@@ -3747,7 +3932,7 @@ test('la barricada quita solo soldados tocados y termina la partida si cae el ul
 });
 
 
-test('PO-35 cada jefe tiene dos segundos de aviso sin adelantar su entrada', () => {
+test('PO-35 el primero avisa dos segundos y los siguientes al entrar juntos', () => {
     for (const wave of [5, 15, 25]) {
         const h = harness();
         h.call('startGame');
@@ -3759,14 +3944,18 @@ test('PO-35 cada jefe tiene dos segundos de aviso sin adelantar su entrada', () 
         const count = h.get('match.zombiesPerWave');
         for (let i = 0; i < count; i++) {
             const due = h.get('match.lastSpawn');
-            h.call('updateEntryWarning', due - 2000);
+            const lead = i === 0 ? 2000 : 1100;
+            h.call('updateEntryWarning', due - lead);
             assert.equal(h.get('entryMarker.visible'), true);
             assert.equal(h.get('entryMarker.text'), 'BOSS INCOMING');
             h.call('handleZombieSpawning', due - 1);
             assert.equal(h.get('match.zombiesSpawned'), i);
             h.call('handleZombieSpawning', due + 1);
             assert.equal(h.get('match.zombiesSpawned'), i + 1);
-            if (i + 1 < count) assert.ok(h.get('match.lastSpawn') - due >= 2000);
+            if (i + 1 < count) {
+                assert.equal(h.get('match.lastSpawn') - due, 1101);
+                assert.equal(h.get('match.entryWarningLead'), 1100);
+            }
         }
         h.call('updateEntryWarning', h.get('match.lastSpawn') - 1);
         assert.equal(h.get('entryMarker.visible'), false);
@@ -4726,4 +4915,235 @@ test('JG-93 los cuatro enlaces abren una formación jugable con repetición', ()
         assert.equal(typeof replay.onclick, 'function');
         assert.match(menu, new RegExp(`soldiers=${count}#JG-93`));
     }
+});
+test('JG-136: medico tiene veinte veces su vida previa y avanza a media velocidad', () => {
+    for (const wave of [3, 12, 35]) {
+        const h = harness(); h.call('startGame');
+        h.set('match.currentWave', wave);
+        h.set('match.currentZombieHealth', 1 + (wave - 1));
+        h.call('spawnZombie', 'medic', 260);
+        h.call('spawnZombie', 'normal', 364);
+        const [medic, normal] = h.get('zombies.children.entries').slice(-2);
+        const previousHealth = 1 + (wave - 1) + 4;
+        assert.equal(medic.maxHealth, previousHealth * 20);
+        assert.equal(normal.maxHealth, 1 + (wave - 1));
+        assert.equal(medic.speedMultiplier, 0.11);
+        assert.equal(h.get('ZOMBIE_TYPES.tough.speed'), 0.7);
+        medic.y = 100;
+        h.call('damageZombie', medic, previousHealth * 20 - 1, false);
+        assert.equal(medic.health, 1);
+        h.call('damageZombie', medic, 1, false);
+        assert.equal(medic.active, false);
+    }
+});
+
+test('JG-137: el generador central invoca alternando extremos y la recompensa espera a sus zombis', () => {
+    const h = harness(); h.call('startGame'); h.call('clearSoldierPowerups');
+    h.get('powerups').clear(true);
+    h.set('match.currentWave', 10);
+    h.set('match.zombiesPerWave', 1);
+    h.set('match.zombiesSpawned', 0);
+    h.set('match.waveObjects', []);
+    h.set('match.zombiePlan', [{ style: 'generator', direction: 1 }]);
+    h.call('spawnZombie', 'boss', 260);
+    h.set('match.zombiesSpawned', 1);
+    const boss = h.get('zombies.children.entries[0]'); boss.y = 100;
+    assert.equal(boss.x, 260);
+    assert.equal(boss.speedMultiplier, 0.35 * 0.55);
+    for (let tick = 0; tick < 60; tick++) h.call('moveBoss', boss);
+    assert.equal(boss.x, 260);
+    const firstDue = boss.nextSummonAt;
+    h.call('updateBossSummons', firstDue);
+    const first = h.get('zombies.children.entries').at(-1);
+    assert.notEqual(first.type, 'boss');
+    assert.equal(first.x, h.call('getLaneCenter', 0));
+    assert.equal(boss.nextSummonAt - firstDue, 1500);
+    assert.ok(first.speedMultiplier >= 1.25);
+    for (let tick = 0; tick < 240; tick++) {
+        first.y = h.call('getQueuedY', first,
+            h.get('match.zombiesSpeed') * first.speedMultiplier,
+            h.call('getTrafficShapes'));
+        boss.y += h.get('match.zombiesSpeed') * boss.speedMultiplier;
+    }
+    assert.ok(first.y > boss.y + boss.height / 2,
+        'el invocado del extremo adelanta al generador central');
+    const ordinary = { active: true, x: first.x, y: boss.y - 120,
+        width: first.width, height: first.height };
+    assert.ok(h.call('getQueuedY', ordinary, 300, h.call('getTrafficShapes')) <=
+        boss.y - (boss.height + ordinary.height) / 2 - h.get('TRAFFIC_GAP'),
+    'un zombi ajeno al generador conserva el bloqueo de los jefes');
+    first.y = 250;
+    h.call('updateBossSummons', boss.nextSummonAt);
+    const second = h.get('zombies.children.entries').at(-1);
+    assert.equal(second.x, h.call('getLaneCenter', 4));
+    assert.equal(h.get('match.zombiesInWave'), 3);
+    h.call('damageZombie', boss, boss.health);
+    assert.equal(h.get('match.bossRewardPending'), false);
+    h.call('updateBossSummons', boss.nextSummonAt + 10000);
+    assert.equal(h.get('zombies.children.entries').filter(z => z.active).length, 2);
+    h.call('damageZombie', first, first.health);
+    h.call('damageZombie', second, second.health);
+    assert.equal(h.get('match.bossRewardPending'), true);
+});
+
+test('JG-137: invocaciones reproducibles excluyen inteligentes, minis y jefes', () => {
+    function run(seed) {
+        const h = harness(); h.call('startGame'); h.call('clearSoldierPowerups');
+        h.get('powerups').clear(true);
+        h.set('match.currentWave', 25);
+        h.set('match.encounterSeed', seed);
+        h.set('match.zombiePlan', [{ style: 'generator' }]);
+        h.call('spawnZombie', 'boss', 260);
+        const boss = h.get('zombies.children.entries[0]'); boss.y = 100;
+        const trace = [];
+        for (let index = 0; index < 350; index++) {
+            h.call('updateBossSummons', boss.nextSummonAt);
+            const summoned = h.get('zombies.children.entries').at(-1);
+            assert.ok(summoned && summoned !== boss, `entrada ${index}`);
+            assert.equal(summoned.summoned, true);
+            assert.ok(summoned.speedMultiplier >= 1.25);
+            trace.push([summoned.type, summoned.x]);
+            h.call('removeZombie', summoned);
+        }
+        return trace;
+    }
+    const first = run(137);
+    assert.deepEqual(run(137), first);
+    assert.deepEqual(new Set(first.map(([type]) => type)),
+        new Set(['normal', 'fast', 'tough', 'van', 'medic']));
+    assert.ok(first.every(([, x]) => x === 52 || x === 468));
+});
+
+test('JG-137: la prueba jugable de ronda diez configura un solo jefe', () => {
+    const h = harness(); h.call('startGame'); h.call('clearSoldierPowerups');
+    const source = fs.readFileSync(path.join(__dirname, 'review-cases-recent.js'), 'utf8');
+    const replay = { hidden: true, after() {} };
+    h.sandbox.document.getElementById = () => replay;
+    h.sandbox.document.createElement = () => ({ after() {}, dataset: {} });
+    h.sandbox.location = { search: '?seed=1&stage=advanced&wave=10',
+        href: 'http://localhost/tests/review-regressions.html?seed=1&stage=advanced&wave=10#JG-137' };
+    h.sandbox.URLSearchParams = URLSearchParams;
+    h.sandbox.URL = URL;
+    h.sandbox.assert = (condition, message) => assert.ok(condition, message);
+    h.get('game').loop = { wake() {} };
+    vm.runInContext(source.slice(0, source.indexOf("    'JG-76'(scene)")) + '};', h.sandbox);
+    h.get('cases')['JG-137'](h.scene);
+    assert.equal(h.get('match.zombiesPerWave'), 1);
+    assert.equal(h.get('match.zombiePlan.length'), 1);
+    assert.equal(h.get('match.zombiePlan[0].style'), 'generator');
+});
+
+test('JG-137: carril cerrado o tunel detienen la invocacion y reanudan el lateral libre', () => {
+    const h = harness(); h.call('startGame'); h.call('clearSoldierPowerups');
+    h.get('powerups').clear(true);
+    h.set('match.currentWave', 15);
+    h.set('match.zombiePlan', [{ style: 'generator' }]);
+    h.call('spawnZombie', 'boss', 260);
+    const boss = h.get('zombies.children.entries[0]'); boss.y = 100;
+    h.call('activateClosedLane', 0);
+    assert.equal(boss.x, 260);
+    h.call('updateBossSummons', boss.nextSummonAt);
+    assert.equal(h.get('zombies.children.entries').filter(z => z.active).length, 1);
+    assert.equal(boss.summonLane, 4);
+    assert.equal(h.call('spawnRoadSection', 'tunnel', 1, 3), true);
+    h.call('updateBossSummons', boss.nextSummonAt);
+    assert.equal(h.get('zombies.children.entries').filter(z => z.active).length, 1);
+    h.call('clearRoadSection');
+    h.call('updateBossSummons', boss.nextSummonAt);
+    assert.equal(h.get('zombies.children.entries').at(-1).x, h.call('getLaneCenter', 4));
+});
+
+test('JG-140: premio anclado, pinchos anteriores, bajas parciales y limpieza del tunel', () => {
+    const h = harness(); h.call('startGame'); h.call('clearSoldierPowerups');
+    h.set('match.soldierLimit', 8);
+    h.set('match.numSoldiers', 8);
+    h.call('updateSoldiersFormation');
+    assert.equal(h.call('spawnRoadSection', 'tunnel', 1, 3, null,
+        { lane: 0, offsetY: 245, spikeOffsetY: 290 }), true);
+    const reward = h.get('roadSection.tunnelReward.pickup');
+    const hazards = h.get('roadSection.rewardSpikes');
+    assert.equal(reward.powerupType, h.get('PICKUP_TYPES.DAMAGE'));
+    assert.equal(reward.x, h.call('getLaneCenter', 0));
+    assert.equal(hazards.length, 2);
+    assert.equal(hazards[0].shape.y - reward.y, 45);
+    assert.equal(hazards.map(hazard => hazard.shape.width).join(','), '30,30');
+    assert.equal(reward.tunnelReward, true);
+    const soldiers = h.get('players.children.entries');
+    const rowY = soldiers[0].y;
+    soldiers.forEach((soldier, index) => {
+        soldier.x = [52, 19, 85][index] ?? 260;
+        soldier.y = rowY;
+    });
+    h.set('roadSection.y', rowY - 290 - h.get('SOLDIER_POWERUP_SPEED'));
+    h.call('updateRoadSection', 100);
+    assert.equal(hazards[0].shape.y, rowY);
+    assert.equal(reward.y, rowY - 45);
+    assert.equal(h.get('match.spikeLosses'), 2);
+    assert.equal(soldiers[0].active, true);
+    assert.ok(h.get('match.numSoldiers') > 0);
+    assert.equal(h.get('match.gameOver'), false);
+    for (let frame = 0; frame < 22; frame++) h.call('updateRoadSection', 100 + frame);
+    assert.equal(h.get('roadSection.y') + h.get('roadSection.height') / 2, rowY - 56);
+    const damage = h.get('match.bulletDamage');
+    h.call('collectPowerup', soldiers[0], reward);
+    assert.equal(h.get('match.bulletDamage'), damage + 1);
+    assert.equal(reward.active, false);
+    for (let frame = 0; frame < 13; frame++) {
+        soldiers[0].x += 5;
+        h.call('updateRoadSection', 200 + frame);
+    }
+    assert.equal(soldiers[0].active, true, 'una retirada inmediata evita la pared');
+    h.call('clearRoadSection');
+    assert.equal(h.get('roadSection'), null);
+    assert.equal(h.call('spawnRoadSection', 'tunnel', 1, 3, null,
+        { lane: 4, offsetY: 245, spikeOffsetY: 290 }), true);
+    const pending = h.get('roadSection.tunnelReward.pickup');
+    h.call('clearRoadSection');
+    assert.equal(pending.active, false);
+});
+
+test('JG-137: al cerrar un lateral con tres jefes el generador sigue en el centro', () => {
+    const h = harness(); h.call('startGame'); h.call('clearSoldierPowerups');
+    h.set('match.currentWave', 25);
+    h.set('match.zombiesPerWave', 3);
+    h.set('match.zombiePlan', [{ style: 'generator' }, { style: 'weaver' },
+        { style: 'brute' }]);
+    for (const [index, x] of [260, 145, 375].entries()) {
+        h.set('match.zombiesSpawned', index);
+        h.call('spawnZombie', 'boss', x);
+    }
+    const bosses = h.get('zombies.children.entries');
+    bosses.forEach(boss => { boss.y = 100; });
+    h.call('activateClosedLane', 4);
+    assert.equal(bosses[0].x, 260);
+    assert.equal(new Set(bosses.map(boss => boss.x)).size, 3);
+    for (const boss of bosses) {
+        assert.ok(boss.x + boss.width / 2 <= 416);
+        h.call('moveBoss', boss);
+    }
+    assert.equal(bosses[0].x, 260);
+});
+
+test('JG-140: esperar en el carril del premio provoca impacto con la pared', () => {
+    const h = harness(); h.call('startGame'); h.call('clearSoldierPowerups');
+    h.set('match.numSoldiers', 4);
+    h.call('updateSoldiersFormation');
+    assert.equal(h.call('spawnRoadSection', 'tunnel', 1, 3, null,
+        { lane: 0, offsetY: 245, spikeOffsetY: 290 }), true);
+    const soldiers = h.get('players.children.entries');
+    const target = soldiers[0];
+    const y = target.y;
+    soldiers.forEach((soldier, index) => {
+        soldier.x = index === 0 ? 52 : 260;
+        soldier.y = y;
+    });
+    h.set('roadSection.y', y - 245 - h.get('SOLDIER_POWERUP_SPEED'));
+    h.call('updateRoadSection', 0);
+    assert.equal(h.get('roadSection.tunnelReward.pickup.y'), y);
+    assert.equal(h.get('roadSection.y') + h.get('roadSection.height') / 2, y - 55);
+    assert.equal(target.active, true);
+    for (let frame = 1; frame <= 20; frame++) h.call('updateRoadSection', frame);
+    assert.equal(target.active, false);
+    assert.equal(h.get('match.roadLosses'), 1);
+    assert.equal(h.get('match.gameOver'), false);
 });

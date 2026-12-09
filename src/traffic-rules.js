@@ -45,8 +45,10 @@
         let nextY = object.y + speed;
         if (wave < tacticalFirstWave || object.type === 'boss') return nextY;
         for (const front of traffic) {
+            const bossBlocksRoad = front.type === 'boss' &&
+                !(object.summoned && front.bossStyle === 'generator');
             if (!front.active || front.y <= object.y || Math.abs(front.x - object.x) >=
-                ((front.type === 'boss' ? gameWidth * 2 : front.width) + object.width) / 2 + gap) continue;
+                ((bossBlocksRoad ? gameWidth * 2 : front.width) + object.width) / 2 + gap) continue;
             const limit = front.y - (front.height + object.height) / 2 - gap;
             nextY = Math.min(nextY, Math.max(object.y, limit));
         }

@@ -51,15 +51,23 @@ function medicOffer(match, chance) {
     return encounterRandom(match) < chance;
 }
 
-function offerMedkit(match, wave, duration, lanes) {
+function variedEntryFraction(match, settings) {
+    return settings.OBJECT_ENTRY_START_FRACTION +
+        encounterRandom(match) * settings.OBJECT_ENTRY_SPREAD_FRACTION;
+}
+
+function offerMedkit(match, wave, duration, lanes, settings) {
     if (match.waveObjects.some(event => event.type === 'medkit' && !event.cancelled)) return;
     // La primera salida xorshift de semillas pequeñas está sesgada hacia cero.
     encounterRandom(match);
     if (encounterRandom(match) >= medkitChance(wave, !!match.bossUpgrades.magnet)) return;
+    const fraction = Math.max(variedEntryFraction(match, settings),
+        isBossWave(wave, settings.BOSS_WAVE) ? 0.32 : 0);
     match.waveObjects.push({ type: 'medkit', card: 'medkit_roll', cost: 0,
         lane: Math.floor(encounterRandom(match) * lanes),
-        due: match.waveStartedAt, progress: 0, retryAt: 0, done: false,
-        offeredWave: wave, expires: match.waveStartedAt + duration });
+        due: match.waveStartedAt + duration * fraction, progress: Infinity, retryAt: 0, done: false,
+        offeredWave: wave, expires: match.waveStartedAt + duration * fraction +
+            settings.ENCOUNTER_RETRY_LIMIT_MS });
 }
 
 function encounterChoice(match, items, weight) {
@@ -82,8 +90,9 @@ function planWaveObjects(match, settings, carry = []) {
     const { WAVE_OBJECT_MIN_DURATION_MS, ENCOUNTER_THREAT_RAMP_WAVES, SPIKE_FIRST_WAVE, ENCOUNTER_THREAT_START, ENCOUNTER_THREAT_MAX,
         ENCOUNTER_WINDOW_MS, GAME_WIDTH, STARTING_LIVES, ENCOUNTER_AID_REST_WAVES, ZOMBIE_SPAWN_LANES,
         ENCOUNTER_RETRY_LIMIT_MS, GATE_WIDTHS, SPIKE_WIDTHS, ROAD_DAMAGE_CELL_WIDTH, ROAD_DAMAGE_MAX_ROWS,
-        ROAD_OBSTACLE_ORDER, ROAD_SECTION_KINDS, SUPPLY_ENTRY_DURATION_FRACTION, SUPPLY_ENTRY_MIN_MS, SUPPLY_ENTRY_SPREAD_MS,
-        FAST_FIRST_WAVE, TOUGH_FIRST_WAVE, BOSS_WAVE, PICKUP_TYPES, POWERUP_DAMAGE_CHANCE, POWERUP_SPEED_CHANCE } = settings;
+        ROAD_OBSTACLE_ORDER, ROAD_SECTION_KINDS,
+        FAST_FIRST_WAVE, TOUGH_FIRST_WAVE, BOSS_WAVE, BOSS_WIDTH, TRAFFIC_GAP,
+        PICKUP_TYPES, POWERUP_DAMAGE_CHANCE, POWERUP_SPEED_CHANCE } = settings;
     const wave = match.currentWave;
     const duration = Math.max(WAVE_OBJECT_MIN_DURATION_MS,
         match.zombiesPerWave * match.spawnInterval);
@@ -101,14 +110,26 @@ function planWaveObjects(match, settings, carry = []) {
     match.concentratedLane = null;
     match.zombiePlan = [];
     match.plannedWave = wave;
-    offerMedkit(match, wave, duration, ZOMBIE_SPAWN_LANES);
+    offerMedkit(match, wave, duration, ZOMBIE_SPAWN_LANES, settings);
     if (isBossWave(wave, BOSS_WAVE)) {
         const styles = ['brute'];
         if (wave >= 10) styles.push('weaver');
         if (wave >= 15) styles.push('spitter');
+        const laneWidth = GAME_WIDTH / ZOMBIE_SPAWN_LANES;
+        const span = (match.zombiesPerWave - 1) * (BOSS_WIDTH + TRAFFIC_GAP);
+        const left = match.closedLane === 0 ? laneWidth : 0;
+        const right = match.closedLane === ZOMBIE_SPAWN_LANES - 1 ? GAME_WIDTH - laneWidth : GAME_WIDTH;
+        const minShift = left + BOSS_WIDTH / 2 - (GAME_WIDTH - span) / 2;
+        const maxShift = right - BOSS_WIDTH / 2 - (GAME_WIDTH + span) / 2;
+        const direction = encounterRandom(match) < 0.5 ? -1 : 1;
+        const distance = laneWidth * (0.6 + encounterRandom(match) * 0.8);
+        const entryShift = Math.max(minShift, Math.min(maxShift, direction * distance));
+        const generatorIndex = wave >= 10 && encounterRandom(match) < 0.35 ? 0 : -1;
         match.zombiePlan = Array.from({ length: match.zombiesPerWave }, (_, index) => ({
             type: 'boss', laneIndex: index, continues: false,
-            style: wave === BOSS_WAVE ? 'brute' : styles[Math.floor(encounterRandom(match) * styles.length)],
+            entryShift,
+            style: index === generatorIndex ? 'generator' : wave === BOSS_WAVE ? 'brute'
+                : styles[Math.floor(encounterRandom(match) * styles.length)],
             direction: wave === BOSS_WAVE ? 1 : encounterRandom(match) < 0.5 ? -1 : 1
         }));
         if (wave >= 25 && medicOffer(match, 0.35)) match.waveObjects.push({ type: 'medic', card: 'medic', cost: 0,
@@ -159,10 +180,12 @@ function planWaveObjects(match, settings, carry = []) {
         const lane = Math.floor(encounterRandom(match) * ZOMBIE_SPAWN_LANES);
         const rewardLane = (lane + 2 + Math.floor(encounterRandom(match) * 2)) % ZOMBIE_SPAWN_LANES;
         const layout = { pressureLane: lane, rewardLane, barrel: !!card.barrel };
-        const fraction = (i + 0.25 + encounterRandom(match) * 0.45) / windows;
+        const fraction = card.pieces.includes('road') ? variedEntryFraction(match, settings)
+            : (i + 0.25 + encounterRandom(match) * 0.45) / windows;
         for (const type of card.pieces) {
             const event = { type, card: card.id, cost: card.cost,
-                progress: fraction, due: match.waveStartedAt + duration * fraction,
+                progress: type === 'road' ? Infinity : fraction,
+                due: match.waveStartedAt + duration * fraction,
                 retryAt: 0, done: false, lane: type === 'spikes' || type === 'decoy' ? lane : rewardLane,
                 layout, expires: match.waveStartedAt + duration * fraction + ENCOUNTER_RETRY_LIMIT_MS,
                 offeredWave: wave };
@@ -188,6 +211,18 @@ function planWaveObjects(match, settings, carry = []) {
                     offsetY: Math.floor(encounterRandom(match) * 3) * 50 - 50
                 };
             }
+            if (type === 'road' && event.roadKind === 'tunnel') {
+                const first = Math.min(2, event.lane);
+                const outside = [first - 1, first + 3]
+                    .filter(lane => lane >= 0 && lane < ZOMBIE_SPAWN_LANES &&
+                        lane !== match.closedLane);
+                if (outside.length && encounterRandom(match) < 0.25) {
+                    event.tunnelReward = {
+                        lane: outside[Math.floor(encounterRandom(match) * outside.length)],
+                        offsetY: 245, spikeOffsetY: 290
+                    };
+                }
+            }
             match.waveObjects.push(event);
             occupied.add(type);
             if (!match.encounterExposure[type]) match.waveNovelty = type;
@@ -200,12 +235,22 @@ function planWaveObjects(match, settings, carry = []) {
     // Oferta adicional: independiente del presupuesto y de otras recompensas.
     const lanes = Array.from({ length: ZOMBIE_SPAWN_LANES }, (_, lane) => lane)
         .filter(lane => lane !== match.concentratedLane);
+    const supplyFraction = variedEntryFraction(match, settings);
+    const medkit = match.waveObjects.find(event => event.type === 'medkit' &&
+        event.offeredWave === wave && !event.cancelled);
+    let supplyDue = match.waveStartedAt + duration * supplyFraction;
+    if (medkit && Math.abs(supplyDue - medkit.due) < Math.min(1200, duration * 0.15)) {
+        const minDue = match.waveStartedAt + duration * settings.OBJECT_ENTRY_START_FRACTION;
+        const maxDue = minDue + duration * settings.OBJECT_ENTRY_SPREAD_FRACTION;
+        supplyDue = supplyDue < medkit.due
+            ? medkit.due - 1200 >= minDue ? medkit.due - 1200 : medkit.due + 1200
+            : medkit.due + 1200 <= maxDue ? medkit.due + 1200 : medkit.due - 1200;
+    }
     const supply = {
         type: 'supply', card: 'supply', cost: 0, guaranteed: true,
         lane: lanes[Math.floor(encounterRandom(match) * lanes.length)],
         pickupType: pickPowerupType(encounterRandom(match), settings),
-        due: match.waveStartedAt + Math.min(duration * SUPPLY_ENTRY_DURATION_FRACTION,
-            SUPPLY_ENTRY_MIN_MS + encounterRandom(match) * SUPPLY_ENTRY_SPREAD_MS),
+        due: supplyDue,
         progress: Infinity, retryAt: 0, done: false, offeredWave: wave
     };
     match.waveObjects.unshift(supply);

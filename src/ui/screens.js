@@ -1,6 +1,7 @@
 // Adaptador Phaser: usa el estado compartido de la escena.
 
 function createUI() {
+    const summaryOffset = Math.max(0, (GAME_HEIGHT - 700) / 2);
     const textStyle = { fontSize: '20px', fill: '#e5f2f5', fontStyle: 'bold' };
     
     const statusStyle = { ...textStyle, padding: { x: 8, y: 4 } };
@@ -49,20 +50,20 @@ function createUI() {
     }).setOrigin(0.5).setDepth(60).setVisible(false);
 
     
-    gameOverText = this.add.text(GAME_WIDTH / 2, 78, 'GAME OVER', {
+    gameOverText = this.add.text(GAME_WIDTH / 2, 78 + summaryOffset, 'GAME OVER', {
         fontSize: '48px', fill: '#ff0000', fontStyle: 'bold'
     }).setOrigin(0.5).setDepth(50).setVisible(false);
     
-    finalBestScoreText = this.add.text(GAME_WIDTH / 2, 166, '', {
+    finalBestScoreText = this.add.text(GAME_WIDTH / 2, 166 + summaryOffset, '', {
         fontSize: '20px', fill: '#ffff00'
     }).setOrigin(0.5).setDepth(50).setVisible(false);
-    recordDifferenceText = this.add.text(GAME_WIDTH / 2, 193, '', {
+    recordDifferenceText = this.add.text(GAME_WIDTH / 2, 193 + summaryOffset, '', {
         fontSize: '16px', fill: '#e5f2f5'
     }).setOrigin(0.5).setDepth(50).setVisible(false);
-    finalStatsText = this.add.text(GAME_WIDTH / 2, 238, '', {
+    finalStatsText = this.add.text(GAME_WIDTH / 2, 238 + summaryOffset, '', {
         fontSize: '14px', fill: '#b9e2e7'
     }).setOrigin(0.5).setDepth(50).setVisible(false);
-    restartText = this.add.text(GAME_WIDTH / 2, 639, 'SPACE: RESTART', {
+    restartText = this.add.text(GAME_WIDTH / 2, 639 + Math.max(0, (GAME_HEIGHT - 700) / 2), 'SPACE: RESTART', {
         fontSize: '20px', fill: '#ffffff', backgroundColor: '#253e50', padding: { x: 16, y: 12 }
     }).setOrigin(0.5).setDepth(50).setVisible(false).setInteractive({ useHandCursor: true });
     restartText.on('pointerdown', () => {
@@ -76,8 +77,9 @@ function createUI() {
 function createRankingView(mode) {
     const menu = mode === 'menu';
     const depth = menu ? 0 : 50;
-    const titleY = menu ? 36 : 300;
-    const firstRowY = menu ? 68 : 332;
+    const offset = menu ? 0 : Math.max(0, (GAME_HEIGHT - 700) / 2);
+    const titleY = (menu ? 36 : 300) + offset;
+    const firstRowY = (menu ? 68 : 332) + offset;
     const title = this.add.text(GAME_WIDTH / 2, titleY, 'TOP 5 MUNDIAL', {
         fontSize: '18px', fill: '#81f0da', fontStyle: 'bold'
     }).setOrigin(0.5).setDepth(depth);
@@ -89,10 +91,10 @@ function createRankingView(mode) {
                 .setOrigin(1, 0).setDepth(depth)
         };
     });
-    const status = this.add.text(GAME_WIDTH / 2, menu ? 190 : 465, '', {
+    const status = this.add.text(GAME_WIDTH / 2, (menu ? 190 : 465) + offset, '', {
         fontSize: '13px', fill: '#b9e2e7', align: 'center', wordWrap: { width: GAME_WIDTH - 72 }
     }).setOrigin(0.5, 0).setDepth(depth);
-    const retry = this.add.text(GAME_WIDTH / 2, menu ? 227 : 502, 'RETRY RANKING', {
+    const retry = this.add.text(GAME_WIDTH / 2, (menu ? 227 : 502) + offset, 'RETRY RANKING', {
         fontSize: '16px', fill: '#ffffff', backgroundColor: '#253e50',
         padding: { x: 14, y: 10 }
     }).setOrigin(0.5).setDepth(depth).setInteractive({ useHandCursor: true }).setVisible(false);
@@ -141,8 +143,10 @@ function showWorldRecords(mode, score, restart, summary) {
 }
 
 function createStartMenu() {
+    const offset = Math.max(0, (GAME_HEIGHT - 700) / 2);
     const background = this.add.rectangle(GAME_WIDTH / 2, GAME_HEIGHT / 2,
         GAME_WIDTH, GAME_HEIGHT, 0x0c1620).setAlpha(0.9);
+    background.y -= offset;
     const title = this.add.text(GAME_WIDTH / 2, 279, 'ZOMBIE DEFENSE', {
         fontSize: '34px', fill: '#81f0da', fontStyle: 'bold'
     }).setOrigin(0.5);
@@ -177,7 +181,7 @@ function createStartMenu() {
     menuVolumeText.on('pointerdown', cycleEffectVolume);
     updateVolumeDisplay();
     rankingMenuView = createRankingView.call(this, 'menu');
-    menuOverlay = this.add.container(0, 0, [
+    menuOverlay = this.add.container(0, offset, [
         background, title, instructions, record, modeTitle, startButton, storyMode,
         menuMotionText, menuVolumeText,
         ...rankingMenuView.objects
@@ -196,8 +200,10 @@ function createStartMenu() {
 }
 
 function createBossRewardOverlay(options) {
+    const offset = Math.max(0, (GAME_HEIGHT - 700) / 2);
     const backdrop = this.add.rectangle(GAME_WIDTH / 2, GAME_HEIGHT / 2,
         GAME_WIDTH, GAME_HEIGHT, 0x09131d).setAlpha(0.9).setInteractive();
+    backdrop.y -= offset;
     backdrop.on('pointerdown', (_pointer, _x, _y, event) => event?.stopPropagation());
     const panel = this.add.rectangle(GAME_WIDTH / 2, 350, 400, 280, 0x233d48)
         .setStrokeStyle(3, 0x8be4c8);
@@ -218,7 +224,7 @@ function createBossRewardOverlay(options) {
         });
     const left = option(GAME_WIDTH / 2 - 95, BOSS_REWARDS[options[0]].label, options[0]);
     const right = option(GAME_WIDTH / 2 + 95, BOSS_REWARDS[options[1]].label, options[1]);
-    return this.add.container(0, 0, [backdrop, panel, title, prompt, left, right]).setDepth(200);
+    return this.add.container(0, offset, [backdrop, panel, title, prompt, left, right]).setDepth(200);
 }
 
 function showTurretLaneChoice() {
@@ -241,6 +247,7 @@ function showTurretLaneChoice() {
 }
 
 function showGameOverSummary(difference, newRecord) {
+    const offset = Math.max(0, (GAME_HEIGHT - 700) / 2);
     pauseButton.setVisible(false);
     entryMarker.setVisible(false);
     medkitMarker.setVisible(false);
@@ -248,7 +255,7 @@ function showGameOverSummary(difference, newRecord) {
     gameOverText.setVisible(true);
     restartText.setVisible(true);
     recordProgressText.setVisible(false);
-    scoreText.setPosition(GAME_WIDTH / 2, 132).setOrigin(0.5).setDepth(50)
+    scoreText.setPosition(GAME_WIDTH / 2, 132 + offset).setOrigin(0.5).setDepth(50)
         .setText('Final Score: ' + match.score);
     finalBestScoreText.setText((newRecord ? 'NEW BEST: ' : 'Best: ') + bestScore).setVisible(true);
     finalStatsText.setText(ZDGameLabels.finalStats(match)).setVisible(true);

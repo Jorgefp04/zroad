@@ -132,13 +132,18 @@ function createGameTextures() {
         }
         art.generateTexture('zombie-' + type, width, height);
     }
-    for (const [style, color] of Object.entries({ brute: 0x9955dd, weaver: 0x56b5c7, spitter: 0xd7806b })) {
+    for (const [style, color] of Object.entries({ brute: 0x9955dd, weaver: 0x56b5c7,
+        spitter: 0xd7806b, generator: 0x78a947 })) {
         const { width, height } = ZOMBIE_TYPES.boss;
         art.clear().fillStyle(0x292331).fillRoundedRect(4, 5, width - 8, height - 10, 13);
         art.fillStyle(color).fillRoundedRect(10, 13, width - 20, height - 25, 12);
         art.fillStyle(0x242632).fillCircle(27, 32, 8).fillCircle(53, 32, 8);
         art.fillStyle(0xf7ebbd).fillCircle(27, 32, 3).fillCircle(53, 32, 3);
-        if (style === 'spitter') art.fillStyle(0x482329).fillCircle(40, 52, 10);
+        if (style === 'generator') {
+            art.lineStyle(4, 0xd4ed88).strokeCircle(40, 37, 17);
+            art.fillStyle(0x283b25).fillCircle(40, 37, 9);
+            art.fillStyle(0xf0ffb3).fillTriangle(37, 27, 47, 37, 37, 47);
+        } else if (style === 'spitter') art.fillStyle(0x482329).fillCircle(40, 52, 10);
         else if (style === 'weaver') art.fillStyle(0xd5f3f2).fillTriangle(28, 3, 40, 19, 52, 3);
         else art.fillStyle(0xf2d99c).fillRect(16, 48, 48, 7);
         art.generateTexture('zombie-boss-' + style, width, height);
@@ -374,6 +379,17 @@ function drawRoadSection() {
             }
         marker.setText('TUNNEL: DAMAGE LANE ' + (roadSection.tunnelSpike.lane + 1));
     }
+    if (roadSection.rewardSpikes) {
+        for (const { shape } of roadSection.rewardSpikes) {
+            const left = shape.x - shape.width / 2;
+            const top = shape.y - shape.height / 2;
+            art.fillStyle(0x7b2939).fillRect(left, top, shape.width, shape.height);
+            for (let x = left + 2; x < left + shape.width - 6; x += 12)
+                art.fillStyle(0x12191d).fillTriangle(x, top + shape.height - 2,
+                    x + 6, top + 2, x + 12, top + shape.height - 2);
+        }
+        marker.setText('TUNNEL: DAMAGE + SPIKES');
+    }
     if (kind === 'bridge') {
         const remaining = roadSection.bridgeClosesAt - simulationTime();
         marker.setText(roadSection.bridgeState === 'folded'
@@ -423,8 +439,9 @@ function updateEntryWarning(time) {
             match.warnedZombieIndex = match.zombiesSpawned;
             match.warnedZombieX = x;
         }
-        entryMarker.x = x;
         const boss = isBossWave();
+        // El marcador anuncia el jefe sin delatar el carril de entrada reservado.
+        entryMarker.x = boss ? GAME_WIDTH / 2 : x;
         const label = boss ? 'BOSS INCOMING' : 'ZOMBIES';
         if (entryMarker.text !== label) {
             entryMarker.setText(label)

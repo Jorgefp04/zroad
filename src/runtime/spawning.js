@@ -67,13 +67,25 @@ function getNextZombiePositions(group = getZombieGroup()) {
         return shoulders.filter(fits).slice(0, 1);
     }
     if (boss) {
+        if (group.style === 'generator') {
+            const center = getLaneCenter(Math.floor(ZOMBIE_SPAWN_LANES / 2));
+            return fits(center) ? [center] : [];
+        }
         const index = match.zombiesSpawned;
-        const spacing = width + TRAFFIC_GAP + 8;
-        const x = GAME_WIDTH / 2 + (index - (match.zombiesPerWave - 1) / 2) * spacing;
+        const spacing = width + TRAFFIC_GAP;
+        const x = GAME_WIDTH / 2 + (group.entryShift ?? 0) +
+            (index - (match.zombiesPerWave - 1) / 2) * spacing;
         if (fits(x)) return [x];
-        const lanes = Array.from({ length: ZOMBIE_SPAWN_LANES }, (_, lane) => getLaneCenter(lane))
-            .sort((a, b) => Math.abs(a - x) - Math.abs(b - x));
-        return lanes.filter(fits).slice(0, 1);
+        const bounds = getRoadBounds(-ZOMBIE_TYPES.boss.height, ZOMBIE_TYPES.boss.height);
+        const left = bounds.left + width / 2;
+        const right = bounds.right - width / 2;
+        const clamp = candidate => Math.max(left, Math.min(right, candidate));
+        const occupied = zombies.children.entries.filter(zombie => zombie.active && zombie.type === 'boss');
+        const alternatives = [left, right,
+            ...occupied.flatMap(zombie => [clamp(zombie.x - spacing), clamp(zombie.x + spacing)]),
+            ...Array.from({ length: ZOMBIE_SPAWN_LANES }, (_, lane) =>
+                clamp(getLaneCenter(lane)))].sort((a, b) => Math.abs(a - x) - Math.abs(b - x));
+        return alternatives.filter(fits).slice(0, 1);
     }
 
     // JG-88: const reservedLane = getConcentratedZombieLane();
@@ -172,8 +184,13 @@ function handleZombieSpawning(time) {
     const interval = moreInHorde
         ? Math.min(memberInterval, Math.round(match.spawnInterval * 0.75)) : match.spawnInterval;
     */
-    match.lastSpawn = time + (isBossWave() ? Math.max(interval, BOSS_ENTRY_WARNING_MS) : interval);
-    match.entryWarningLead = getEntryWarningLead(interval);
+    const nextInterval = isBossWave()
+        ? match.zombiesPerWave > 1 ? BOSS_GROUP_ENTRY_INTERVAL_MS :
+            Math.max(interval, BOSS_ENTRY_WARNING_MS)
+        : interval;
+    match.lastSpawn = time + nextInterval;
+    match.entryWarningLead = isBossWave()
+        ? Math.min(BOSS_ENTRY_WARNING_MS, nextInterval) : getEntryWarningLead(interval);
 }
 
 function getDescendingTraffic() {
@@ -262,7 +279,8 @@ function updateEntities() {
     // Actualizar power-ups normales
     [...powerups.children.entries].forEach(powerup => {
         if (powerup.active) {
-            powerup.y = getQueuedY(powerup, POWERUP_FALL_SPEED, traffic);
+            if (!powerup.tunnelReward)
+                powerup.y = getQueuedY(powerup, POWERUP_FALL_SPEED, traffic);
             if (powerup.powerupType === PICKUP_TYPES.MEDKIT &&
                 powerup.y >= PICKUP_ENTRY_Y + MEDKIT_MARKER_DISTANCE) medkitMarker.setVisible(false);
             if (powerup.y > GAME_HEIGHT + 50) powerup.destroy();
@@ -330,7 +348,7 @@ function spawnZombie(type = 'normal', laneX = GAME_WIDTH / 2, cargo = 0) {
     }
     this.physics.add.existing(zombie);
 
-    zombie.health = match.currentZombieHealth + bonusHealth;
+    zombie.health = (match.currentZombieHealth + bonusHealth) * (type === 'medic' ? 20 : 1);
     zombie.maxHealth = zombie.health;
     zombie.speedMultiplier = speed;
     zombie.type = type;
@@ -354,6 +372,15 @@ function spawnZombie(type = 'normal', laneX = GAME_WIDTH / 2, cargo = 0) {
         const plan = match.zombiePlan[match.zombiesSpawned];
         zombie.bossIndex = match.zombiesSpawned;
         zombie.bossStyle = plan?.style ?? 'brute';
+        if (zombie.bossStyle === 'generator') {
+            zombie.speedMultiplier *= 0.55;
+            zombie.nextSummonAt = simulationTime() + BOSS_SUMMON_INTERVAL_MS;
+            zombie.summonLane = 0;
+            zombie.summonRandomState = (match.encounterSeed ^
+                Math.imul(match.currentWave, 0x9e3779b9) ^
+                Math.imul(zombie.bossIndex + 1, 0x85ebca6b)) >>> 0 || 1;
+        }
+        zombie.bossShootsFire = match.currentWave >= 15 || zombie.bossStyle === 'spitter';
         zombie.patrolVelocity = (plan?.direction ?? 1) * BOSS_PATROL_SPEED *
             (1 + Math.max(0, Math.floor(match.currentWave / BOSS_WAVE) - 1) * 0.15) *
             (zombie.bossStyle === 'spitter' ? 0.65 : 1);
@@ -363,7 +390,7 @@ function spawnZombie(type = 'normal', laneX = GAME_WIDTH / 2, cargo = 0) {
         zombie.patrolTurnAt = simulationTime() + 700 + Math.floor(bossPatrolRandom(zombie) * 900);
         zombie.patrolPace = 0.8 + bossPatrolRandom(zombie) * 0.4;
         zombie.nextShotAt = simulationTime() + BOSS_SHOT_INTERVAL_MS;
-        zombie.health += (Math.floor(match.currentWave / BOSS_WAVE)-1) * bonusHealth;
+        zombie.health += (Math.floor(match.currentWave / BOSS_WAVE) - 1) * BOSS_HEALTH_PER_TIER;
         zombie.maxHealth = zombie.health;
         zombie.setTexture('zombie-boss-' + zombie.bossStyle);
     }
@@ -371,6 +398,48 @@ function spawnZombie(type = 'normal', laneX = GAME_WIDTH / 2, cargo = 0) {
 
     zombies.add(zombie);
     match.zombiesInWave++;
+}
+
+function nextBossSummonType(boss) {
+    let state = boss.summonRandomState;
+    state ^= state << 13; state ^= state >>> 17; state ^= state << 5;
+    boss.summonRandomState = state >>> 0;
+    let roll = boss.summonRandomState / 0x100000000 * 100;
+    for (const [type, weight] of [['normal', 45], ['fast', 30], ['tough', 17],
+        ['van', 6], ['medic', 2]]) {
+        roll -= weight;
+        if (roll < 0) return type === 'medic' && boss.summonedMedic ? 'normal' : type;
+    }
+    return 'normal';
+}
+
+function updateBossSummons(time) {
+    for (const boss of [...zombies.children.entries]) {
+        if (!boss.active || boss.type !== 'boss' || boss.bossStyle !== 'generator' ||
+            boss.y + boss.height / 2 <= 0 || boss.y >= GAME_HEIGHT ||
+            time < boss.nextSummonAt) continue;
+        const lane = boss.summonLane;
+        const x = getLaneCenter(lane);
+        if (closedLaneBlocks(x, ZOMBIE_TYPES.normal.width)) {
+            boss.summonLane = lane === 0 ? ZOMBIE_SPAWN_LANES - 1 : 0;
+            boss.nextSummonAt = time + BOSS_SUMMON_INTERVAL_MS;
+            continue;
+        }
+        boss.pendingSummonType ??= nextBossSummonType(boss);
+        if (!canSpawnZombieAt({ type: boss.pendingSummonType }, x)) {
+            boss.nextSummonAt = time + TRAFFIC_RETRY_MS;
+            continue;
+        }
+        spawnZombie.call(this, boss.pendingSummonType, x);
+        const summoned = zombies.children.entries.at(-1);
+        summoned.summoned = true;
+        // Incluso médicos y furgonetas deben poder alcanzar y adelantar al generador.
+        summoned.speedMultiplier = Math.max(summoned.speedMultiplier, 1.25);
+        if (boss.pendingSummonType === 'medic') boss.summonedMedic = true;
+        boss.pendingSummonType = null;
+        boss.summonLane = lane === 0 ? ZOMBIE_SPAWN_LANES - 1 : 0;
+        boss.nextSummonAt = time + BOSS_SUMMON_INTERVAL_MS;
+    }
 }
 
 function moveSmartZombie(zombie) {
@@ -573,7 +642,8 @@ function updateWaveObjects(time) {
                     } };
                 }
                 if (!getDescendingTraffic().some(other => roadBlocksEntry(other, section)))
-                    entered = spawnRoadSection.call(this, event.roadKind, lane, 3, event.tunnelSpikes);
+                    entered = spawnRoadSection.call(this, event.roadKind, lane, 3,
+                        event.tunnelSpikes, event.tunnelReward);
             }
         } else if (event.type === 'scout') {
             entered = true;
